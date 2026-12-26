@@ -40,14 +40,19 @@ const INTERACTIVE_FIXTURE_HTML = `<!doctype html>
 </html>`;
 
 describe("U04 telemetry collector & recording helpers", () => {
-  it("computes even video dimensions preserving aspect ratio", () => {
+  it("computes even video dimensions clamped to viewport bounds to prevent gray padding", () => {
     const size = computeEvenVideoSize({ width: 1440, height: 900, deviceScaleFactor: 2 }, 1920);
-    expect(size.width).toBe(1920);
-    expect(size.height).toBe(1200);
+    expect(size.width).toBe(1440);
+    expect(size.height).toBe(900);
     expect(size.width % 2).toBe(0);
     expect(size.height % 2).toBe(0);
 
-    const oddViewport = computeEvenVideoSize({ width: 1366, height: 768, deviceScaleFactor: 1.5 }, 1500);
+    const downscaled = computeEvenVideoSize({ width: 1440, height: 900, deviceScaleFactor: 2 }, 1280);
+    expect(downscaled.width).toBe(1280);
+    expect(downscaled.height).toBe(800);
+
+    const oddViewport = computeEvenVideoSize({ width: 1365, height: 767, deviceScaleFactor: 2 }, 1500);
+    expect(oddViewport.width).toBeLessThanOrEqual(1365);
     expect(oddViewport.width % 2).toBe(0);
     expect(oddViewport.height % 2).toBe(0);
   });
