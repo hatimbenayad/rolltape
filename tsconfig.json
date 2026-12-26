@@ -18,6 +18,6 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*", "test/**/*"],
+  "include": ["src/**/*", "test/**/*", "fixtures/**/*"],
   "exclude": ["node_modules", "dist", ".rolltape", "coverage"]
 }
