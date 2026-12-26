@@ -1,0 +1,336 @@
+import {
+  DEFAULT_VIEWPORT,
+  SCHEMA_VERSION,
+  parsePlan,
+} from "../schema/index.js";
+import type { PlanScene, PlanStep, RollTapePlan } from "../schema/index.js";
+import type {
+  DiscoveredElement,
+  DiscoveryResult,
+  ElementCategory,
+} from "./types.js";
+
+const DESTRUCTIVE_PATTERN =
+  /\b(delete|remove|destroy|drop|purge|wipe|reset|revoke|logout|log out|sign out|cancel subscription|close account|deactivate)\b/i;
+
+const POSITIVE_CTA_PATTERN =
+  /\b(new|create|add|start|try|run|launch|explore|demo|search|filter|generate|build|open|compose|send|save|preview)\b/i;
+
+export interface RawDomCandidate {
+  selector: string;
+  tag: string;
+  role: string;
+  label: string;
+  boundingBox: { x: number; y: number; width: number; height: number };
+  inViewport: boolean;
+  hasTestId: boolean;
+  hasId: boolean;
+  isPrimaryStyled: boolean;
+  inNav: boolean;
+  inputType?: string;
+  placeholder?: string;
+}
+
+export function isDestructiveLabel(label: string): boolean {
+  return DESTRUCTIVE_PATTERN.test(label);
+}
+
+export function classifyElement(candidate: RawDomCandidate): ElementCategory {
+  const tag = candidate.tag.toLowerCase();
+  const role = candidate.role.toLowerCase();
+
+  if (tag === "input" || tag === "textarea" || tag === "select" || role === "textbox" || role === "searchbox") {
+    if (candidate.inputType === "checkbox" || candidate.inputType === "radio") {
+      return "toggle";
+    }
+    return "input";
+  }
+  if (role === "tab") {
+    return "tab";
+  }
+  if (role === "switch" || role === "checkbox") {
+    return "toggle";
+  }
+  if (candidate.inNav && (tag === "a" || role === "link" || tag === "button")) {
+    return "nav";
+  }
+  if (
+    tag === "button" ||
+    role === "button" ||
+    candidate.isPrimaryStyled ||
+    POSITIVE_CTA_PATTERN.test(candidate.label)
+  ) {
+    return "cta";
+  }
+  if (tag === "a" || role === "link") {
+    return "link";
+  }
+  return "other";
+}
+
+const CATEGORY_BASE_SCORE: Record<ElementCategory, number> = {
+  cta: 54,
+  tab: 48,
+  input: 46,
+  nav: 38,
+  toggle: 36,
+  link: 28,
+  other: 18,
+};
+
+export function scoreElement(candidate: RawDomCandidate): DiscoveredElement {
+  const category = classifyElement(candidate);
+  const destructive = isDestructiveLabel(candidate.label);
+
+  let score = CATEGORY_BASE_SCORE[category];
+  if (candidate.inViewport) score += 16;
+  if (candidate.hasTestId) score += 12;
+  else if (candidate.hasId) score += 6;
+  if (candidate.isPrimaryStyled) score += 10;
+  if (POSITIVE_CTA_PATTERN.test(candidate.label)) score += 10;
+  if (candidate.label.length >= 2 && candidate.label.length <= 36) score += 5;
+  if (destructive) score = Math.max(0, score - 80);
+
+  const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
+
+  return {
+    selector: candidate.selector,
+    tag: candidate.tag.toLowerCase(),
+    role: candidate.role.toLowerCase(),
+    label: candidate.label,
+    category,
+    boundingBox: candidate.boundingBox,
+    inViewport: candidate.inViewport,
+    salience: clampedScore,
+    inputType: candidate.inputType,
+    placeholder: candidate.placeholder,
+    isDestructive: destructive,
+  };
+}
+
+export function synthesizeInputText(element: DiscoveredElement, goal?: string): string {
+  const hint = `${element.placeholder ?? ""} ${element.label}`.toLowerCase();
+  if (element.inputType === "email" || hint.includes("email")) {
+    return "alex@rolltape.dev";
+  }
+  if (hint.includes("search") || hint.includes("filter") || hint.includes("find")) {
+    return "release";
+  }
+  if (hint.includes("url") || hint.includes("link") || hint.includes("http")) {
+    return "http://localhost:3000";
+  }
+  if (hint.includes("task") || hint.includes("todo") || hint.includes("title") || hint.includes("issue")) {
+    return "Ship 60fps product demo";
+  }
+  if (goal && goal.trim().length > 0 && goal.trim().length <= 40) {
+    return goal.trim();
+  }
+  return "Launch v0.1";
+}
+
+function buildIntroCaption(discovery: DiscoveryResult): string {
+  const name = discovery.title || discovery.projectContext?.name || "Your App";
+  const tagline =
+    discovery.description ||
+    discovery.projectContext?.description ||
+    discovery.projectContext?.readmeSummary ||
+    discovery.headings[0];
+
+  if (tagline && tagline.toLowerCase() !== name.toLowerCase()) {
+    const shortTagline = tagline.length > 90 ? `${tagline.slice(0, 87).trimEnd()}...` : tagline;
+    return `${name} — ${shortTagline}`;
+  }
+  return `Meet ${name}`;
+}
+
+export function buildDeterministicPlan(
+  discovery: DiscoveryResult,
+  options: { maxScenes?: number; goal?: string } = {},
+): RollTapePlan {
+  const maxScenes = Math.max(1, Math.min(6, options.maxScenes ?? 4));
+  const safeElements = discovery.elements
+    .filter((el) => !el.isDestructive && el.salience > 0)
+    .sort((a, b) => b.salience - a.salience || a.selector.localeCompare(b.selector));
+
+  const usedSelectors = new Set<string>();
+  const pickNext = (predicate: (el: DiscoveredElement) => boolean): DiscoveredElement | undefined => {
+    const found = safeElements.find((el) => !usedSelectors.has(el.selector) && predicate(el));
+    if (found) {
+      usedSelectors.add(found.selector);
+    }
+    return found;
+  };
+
+  const scenes: PlanScene[] = [];
+
+  // Scene 1: Establishing overview
+  const introSteps: PlanStep[] = [{ action: "wait", ms: 750 }];
+  const heroHover = safeElements.find((el) => el.inViewport && (el.category === "cta" || el.category === "tab"));
+  if (heroHover) {
+    introSteps.push({
+      action: "hover",
+      selector: heroHover.selector,
+      label: heroHover.label,
+      durationMs: 420,
+    });
+  }
+
+  scenes.push({
+    id: "scene-1-overview",
+    title: "Overview",
+    caption: buildIntroCaption(discovery),
+    narration: buildIntroCaption(discovery),
+    camera: { defaultZoom: 1.0, focusZoom: 1.45 },
+    steps: introSteps,
+  });
+
+  // Scene 2: Primary interaction (input or top CTA)
+  if (scenes.length < maxScenes) {
+    const primaryInput = pickNext((el) => el.category === "input" && el.inViewport);
+    const primaryCta = pickNext((el) => el.category === "cta" || el.category === "tab");
+
+    const interactSteps: PlanStep[] = [];
+    let interactTitle = "Core Workflow";
+    let interactCaption = "Interact seamlessly with key controls.";
+
+    if (primaryCta) {
+      interactSteps.push({
+        action: "click",
+        selector: primaryCta.selector,
+        label: primaryCta.label,
+        zoom: 1.6,
+        settleMs: 450,
+      });
+      interactTitle = primaryCta.label;
+      interactCaption = `Jump right into ${primaryCta.label}.`;
+    }
+
+    if (primaryInput) {
+      const sampleText = synthesizeInputText(primaryInput, options.goal);
+      interactSteps.push({
+        action: "click",
+        selector: primaryInput.selector,
+        label: primaryInput.label,
+        zoom: 1.7,
+        settleMs: 250,
+      });
+      interactSteps.push({
+        action: "type",
+        selector: primaryInput.selector,
+        text: sampleText,
+        delayMs: 45,
+        clear: false,
+        zoom: 1.7,
+        settleMs: 350,
+      });
+      interactSteps.push({
+        action: "press",
+        key: "Enter",
+        modifiers: [],
+        settleMs: 500,
+      });
+      if (!primaryCta) {
+        interactTitle = primaryInput.label || "Quick Input";
+        interactCaption = `Instant keyboard-first ${primaryInput.label.toLowerCase() || "workflow"}.`;
+      }
+    }
+
+    if (interactSteps.length > 0) {
+      scenes.push({
+        id: "scene-2-workflow",
+        title: interactTitle,
+        caption: interactCaption,
+        narration: interactCaption,
+        camera: { defaultZoom: 1.0, focusZoom: 1.65 },
+        steps: interactSteps,
+      });
+    }
+  }
+
+  // Scene 3: Explore secondary view / tab / toggle / scroll
+  let didScroll = false;
+  if (scenes.length < maxScenes) {
+    const secondary = pickNext(
+      (el) => el.category === "tab" || el.category === "nav" || el.category === "toggle" || el.category === "cta",
+    );
+    const exploreSteps: PlanStep[] = [];
+    let exploreTitle = "Explore";
+    let exploreCaption = "Explore views and live updates in real time.";
+
+    if (secondary) {
+      exploreSteps.push({
+        action: "click",
+        selector: secondary.selector,
+        label: secondary.label,
+        zoom: 1.55,
+        settleMs: 500,
+      });
+      exploreTitle = secondary.label;
+      exploreCaption = `Switch cleanly to ${secondary.label}.`;
+    }
+
+    if (discovery.pageHeight > discovery.viewportHeight * 1.15) {
+      const scrollDelta = Math.min(480, Math.round(discovery.pageHeight - discovery.viewportHeight));
+      exploreSteps.push({
+        action: "scroll",
+        deltaX: 0,
+        deltaY: scrollDelta,
+        smooth: true,
+        settleMs: 550,
+      });
+      didScroll = true;
+    }
+
+    if (exploreSteps.length > 0) {
+      scenes.push({
+        id: "scene-3-explore",
+        title: exploreTitle,
+        caption: exploreCaption,
+        narration: exploreCaption,
+        camera: { defaultZoom: 1.0, focusZoom: 1.55 },
+        steps: exploreSteps,
+      });
+    }
+  }
+
+  // Scene 4: Outro settle
+  if (scenes.length < maxScenes && (didScroll || scenes.length >= 2)) {
+    const outroSteps: PlanStep[] = [];
+    if (didScroll) {
+      outroSteps.push({
+        action: "scroll",
+        deltaX: 0,
+        deltaY: -480,
+        smooth: true,
+        settleMs: 450,
+      });
+    }
+    outroSteps.push({ action: "wait", ms: 750 });
+
+    const appTitle = discovery.title || discovery.projectContext?.name || "your workspace";
+    scenes.push({
+      id: "scene-4-outro",
+      title: "Ready to Ship",
+      caption: `Built for speed — ${appTitle}.`,
+      narration: `Built for speed with ${appTitle}.`,
+      camera: { defaultZoom: 1.0, focusZoom: 1.0 },
+      steps: outroSteps,
+    });
+  }
+
+  return parsePlan({
+    version: SCHEMA_VERSION,
+    meta: {
+      title: discovery.title || discovery.projectContext?.name || "Product Demo",
+      url: discovery.url,
+      generatedAt: new Date().toISOString(),
+      planner: "deterministic",
+    },
+    viewport: {
+      width: discovery.viewportWidth || DEFAULT_VIEWPORT.width,
+      height: discovery.viewportHeight || DEFAULT_VIEWPORT.height,
+      deviceScaleFactor: DEFAULT_VIEWPORT.deviceScaleFactor,
+    },
+    scenes,
+  });
+}
