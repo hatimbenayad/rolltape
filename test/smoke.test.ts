@@ -23,7 +23,7 @@ describe("rolltape U01 scaffold smoke tests", () => {
     expect(mcp).toBeDefined();
   });
 
-  it("runs CLI --version cleanly and returns exit code 0", () => {
+  it("runs CLI --version cleanly and returns exit code 0", async () => {
     let captured = "";
     const originalWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = ((chunk: string | Uint8Array): boolean => {
@@ -32,7 +32,7 @@ describe("rolltape U01 scaffold smoke tests", () => {
     }) as typeof process.stdout.write;
 
     try {
-      const code = runCli(["--version"]);
+      const code = await runCli(["--version"]);
       expect(code).toBe(0);
       expect(captured.trim()).toBe(ROLLTAPE_VERSION);
     } finally {
