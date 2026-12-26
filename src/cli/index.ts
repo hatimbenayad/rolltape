@@ -1,6 +1,7 @@
 import * as clack from "@clack/prompts";
 import { Command, CommanderError } from "commander";
 import { ROLLTAPE_VERSION } from "../index.js";
+import { startMcpServer } from "../mcp/index.js";
 import { parseRenderConfig } from "../schema/index.js";
 import type { RenderConfig } from "../schema/index.js";
 import { runDoctor } from "./doctor.js";
@@ -319,11 +320,10 @@ export function createProgram(hooks?: {
     .action(async () => {
       if (hooks?.startMcp) {
         await hooks.startMcp();
-        setCode(EXIT_CODES.OK);
-        return;
+      } else {
+        await startMcpServer();
       }
-      process.stderr.write("MCP server module will be wired in U09 (`rolltape mcp`).\n");
-      setCode(EXIT_CODES.RUNTIME_ERROR);
+      setCode(EXIT_CODES.OK);
     });
 
   // Expose final computed exitCode cleanly via helper property
