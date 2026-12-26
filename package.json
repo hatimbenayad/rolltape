@@ -58,6 +58,7 @@
   },
   "dependencies": {
     "@clack/prompts": "0.10.1",
+    "@modelcontextprotocol/sdk": "1.12.1",
     "@remotion/bundler": "4.0.286",
     "@remotion/renderer": "4.0.286",
     "commander": "13.1.0",
