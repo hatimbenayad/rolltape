@@ -15,6 +15,21 @@ import { RecordingError } from "./types.js";
 import type { RecordOptions, RecordResult } from "./types.js";
 
 const HIDE_CURSOR_CSS = "*, *::before, *::after { cursor: none !important; }";
+const HIDE_CURSOR_INIT_SCRIPT = `(() => {
+  function apply() {
+    if (!document.head) return;
+    if (document.getElementById("__rolltape_hide_cursor__")) return;
+    const style = document.createElement("style");
+    style.id = "__rolltape_hide_cursor__";
+    style.textContent = ${JSON.stringify(HIDE_CURSOR_CSS)};
+    document.head.appendChild(style);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", apply, { once: true });
+  } else {
+    apply();
+  }
+})();`;
 
 async function injectCursorHide(page: Page): Promise<void> {
   try {
@@ -102,22 +117,7 @@ export async function recordFlow(options: RecordOptions): Promise<RecordResult> 
       },
     });
 
-    await context.addInitScript((css: string) => {
-      const apply = () => {
-        if (!document.head) return;
-        const existing = document.getElementById("__rolltape_hide_cursor__");
-        if (existing) return;
-        const style = document.createElement("style");
-        style.id = "__rolltape_hide_cursor__";
-        style.textContent = css;
-        document.head.appendChild(style);
-      };
-      if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", apply, { once: true });
-      } else {
-        apply();
-      }
-    }, HIDE_CURSOR_CSS);
+    await context.addInitScript({ content: HIDE_CURSOR_INIT_SCRIPT });
 
     const page = await context.newPage();
     const videoStartPerfMs = performance.now();
