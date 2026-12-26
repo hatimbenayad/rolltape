@@ -11,6 +11,9 @@ export default defineConfig([
     clean: true,
     target: "node22",
     splitting: false,
+    esbuildOptions(options) {
+      options.keepNames = false;
+    },
   },
   {
     entry: {
@@ -22,6 +25,9 @@ export default defineConfig([
     clean: false,
     target: "node22",
     splitting: false,
+    esbuildOptions(options) {
+      options.keepNames = false;
+    },
     banner: {
       js: "#!/usr/bin/env node",
     },
