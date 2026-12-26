@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Test & coverage
+coverage/
+.vitest/
+test-results/
+playwright-report/
+
+# RollTape runtime artifacts
+.rolltape/
+rolltape-out/
+*.mp4
+*.webm
+*.gif
+*.wav
+*.mp3
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+npm-debug.log*
+pnpm-debug.log*
