@@ -20,6 +20,7 @@ rolltape-out/
 *.mp4
 *.webm
 *.gif
+!assets/hero-demo.gif
 *.wav
 *.mp3
 
