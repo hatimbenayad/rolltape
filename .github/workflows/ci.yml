@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+  push:
+    branches:
+      - develop
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Inception SDD specification artifacts
+        run: |
+          for f in \
+            specs/constitution.md \
+            specs/product-spec.md \
+            specs/architecture.md \
+            specs/units-of-work.md \
+            specs/bolt-plan.md; do
+            test -s "$f" || { echo "Missing or empty spec: $f"; exit 1; }
+          done
+          echo "All core SDD specification files verified."
+
+      - name: Check for package.json
+        id: pkg
+        run: |
+          if [ -f package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup pnpm
+        if: steps.pkg.outputs.exists == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - name: Setup Node.js 22
+        if: steps.pkg.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.pkg.outputs.exists == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        if: steps.pkg.outputs.exists == 'true'
+        run: pnpm typecheck
+
+      - name: Lint
+        if: steps.pkg.outputs.exists == 'true'
+        run: pnpm lint
+
+      - name: Test
+        if: steps.pkg.outputs.exists == 'true'
+        run: pnpm test
+
+      - name: Build
+        if: steps.pkg.outputs.exists == 'true'
+        run: pnpm build
