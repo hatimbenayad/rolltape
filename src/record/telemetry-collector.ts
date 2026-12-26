@@ -42,7 +42,10 @@ export function computeEvenVideoSize(
   viewport: Viewport,
   maxVideoWidth = 1920,
 ): { width: number; height: number } {
-  const targetWidth = Math.min(Math.round(viewport.width * viewport.deviceScaleFactor), maxVideoWidth);
+  // Playwright recordVideo.size must never exceed viewport dimensions; otherwise
+  // Chromium pads the right/bottom edges with #808080 bars instead of upscaling,
+  // breaking 1:1 coordinate lock between telemetry and the video frame.
+  const targetWidth = Math.min(viewport.width, maxVideoWidth);
   const scale = targetWidth / viewport.width;
   const rawHeight = Math.round(viewport.height * scale);
 
