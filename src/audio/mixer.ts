@@ -41,6 +41,12 @@ export interface BuildAudioTrackOptions {
   voiceSpeed?: number;
 }
 
+export interface VoiceSpan {
+  sceneId: string;
+  startMs: number;
+  endMs: number;
+}
+
 export interface AudioMixResult {
   audioPath?: string;
   mode: AudioMode;
@@ -56,6 +62,7 @@ export interface AudioMixResult {
     titlePops: number;
   };
   narrationClips: number;
+  voiceSpans?: VoiceSpan[];
   adjustedTelemetry?: RollTapeTelemetry;
   fallbackReason?: string;
 }
@@ -67,7 +74,8 @@ interface SynthesizedSceneVoice {
   durationMs: number;
 }
 
-const VOICE_BREATH_PAD_MS = 300;
+const VOICE_BREATH_PAD_MS = 350;
+const VOICE_MIN_GAP_MS = 220;
 
 function mapVideoMsToOutputMs(
   segments: readonly TimelineSceneSegment[],
@@ -76,7 +84,9 @@ function mapVideoMsToOutputMs(
   for (const seg of segments) {
     if (seg.videoStartMs !== null && seg.videoEndMs !== null) {
       if (videoMs >= seg.videoStartMs && videoMs <= seg.videoEndMs) {
-        return seg.outStartMs + (videoMs - seg.videoStartMs);
+        const videoSpan = Math.max(1, seg.videoEndMs - seg.videoStartMs);
+        const outSpan = Math.max(1, seg.outEndMs - seg.outStartMs);
+        return seg.outStartMs + ((videoMs - seg.videoStartMs) / videoSpan) * outSpan;
       }
     }
   }
@@ -177,21 +187,26 @@ export async function buildStudioAudioTrack(
     }
   }
 
-  // Voice-driven pacing: expand interstitial (title/outro) scene durations when spoken narration is longer
+  // Voice-driven pacing: expand ANY scene (interstitial OR recording) when spoken narration
+  // is longer than the scene's base duration so voice clips NEVER bleed into the next scene.
   let telemetry = baseTelemetry;
   let timelineChanged = false;
   if (synthesizedClips.length > 0) {
     const clipById = new Map(synthesizedClips.map((c) => [c.sceneId, c]));
     const updatedScenes = baseTelemetry.scenes.map((scene) => {
       const clip = clipById.get(scene.id);
-      const isInterstitial = scene.kind === "title" || scene.kind === "outro";
-      if (clip && isInterstitial) {
-        const neededMs = Math.min(10_000, clip.durationMs + VOICE_BREATH_PAD_MS);
-        const currentMs = scene.durationMs ?? 1800;
-        if (neededMs > currentMs) {
-          timelineChanged = true;
-          return { ...scene, durationMs: neededMs };
-        }
+      if (!clip) return scene;
+
+      const isRecording = (scene.kind ?? "recording") === "recording";
+      const baseSpanMs = isRecording
+        ? Math.max(100, scene.endMs - scene.startMs)
+        : (scene.durationMs ?? 1800);
+      const currentMs = Math.max(baseSpanMs, scene.durationMs ?? 0);
+      const neededMs = Math.min(15_000, clip.durationMs + VOICE_BREATH_PAD_MS);
+
+      if (neededMs > currentMs) {
+        timelineChanged = true;
+        return { ...scene, durationMs: neededMs };
       }
       return scene;
     });
@@ -334,22 +349,36 @@ export async function buildStudioAudioTrack(
     }
   }
 
-  // Stage 2: Place synthesized voiceover clips on the exact stitched timeline
+  // Stage 2: Place synthesized voiceover clips on the exact stitched timeline with a hard
+  // non-overlap cursor invariant so two voiceover clips can NEVER overlap by even 1 sample.
   const voiceLeft = new Float32Array(totalSamples);
   const voiceRight = new Float32Array(totalSamples);
   const duckMask = new Uint8Array(totalSamples);
   const segById = new Map(timeline.segments.map((seg) => [seg.id, seg]));
+  const minGapSamples = Math.round((VOICE_MIN_GAP_MS / 1000) * sampleRate);
+  let nextVoiceCursorSample = 0;
+  const voiceSpans: VoiceSpan[] = [];
 
   for (const clip of synthesizedClips) {
     const segStartMs = segById.get(clip.sceneId)?.outStartMs ?? 0;
-    const startSample = Math.max(0, Math.round(((segStartMs + 80) / 1000) * sampleRate));
+    const desiredStartSample = Math.max(0, Math.round(((segStartMs + 80) / 1000) * sampleRate));
+    const startSample = Math.max(desiredStartSample, nextVoiceCursorSample);
     const limit = Math.min(clip.left.length, totalSamples - startSample);
+    if (limit <= 0) continue;
+
     for (let i = 0; i < limit; i += 1) {
       voiceLeft[startSample + i] = (voiceLeft[startSample + i] ?? 0) + (clip.left[i] ?? 0) * 0.88;
       voiceRight[startSample + i] =
         (voiceRight[startSample + i] ?? 0) + (clip.right[i] ?? 0) * 0.88;
       duckMask[startSample + i] = 1;
     }
+
+    voiceSpans.push({
+      sceneId: clip.sceneId,
+      startMs: Math.round((startSample / sampleRate) * 1000),
+      endMs: Math.round(((startSample + limit) / sampleRate) * 1000),
+    });
+    nextVoiceCursorSample = startSample + limit + minGapSamples;
   }
 
   // Optional BGM audio bed (procedural ambient pulse or decoded/looped user file)
@@ -409,6 +438,7 @@ export async function buildStudioAudioTrack(
     durationMs: effectiveDurationMs,
     sfxCounts: { clicks, keys, whooshes, transitions, titlePops },
     narrationClips: synthesizedClips.length,
+    voiceSpans: voiceSpans.length > 0 ? voiceSpans : undefined,
     adjustedTelemetry: timelineChanged ? telemetry : undefined,
     fallbackReason,
   };

@@ -141,5 +141,87 @@ describe("U36 Native kokoro-js Voiceover, Voice-Driven Pacing & --voice Flags", 
     const decoded = parseWavPcm(await readFile(wavPath));
     expect(decoded.sampleRate).toBe(DEFAULT_SAMPLE_RATE);
     expect(decoded.left.length).toBeGreaterThan(DEFAULT_SAMPLE_RATE * 3);
+
+    // Regression invariant (#89): short recording scene (1200ms) with 1600ms speech MUST expand
+    // and NEVER overlap with neighboring voice clips.
+    expect(mix.adjustedTelemetry!.scenes[1]!.durationMs).toBeGreaterThanOrEqual(1900);
+    expect(mix.voiceSpans).toHaveLength(2);
+    expect(mix.voiceSpans![1]!.startMs).toBeGreaterThanOrEqual(mix.voiceSpans![0]!.endMs + 200);
+  });
+
+  it("enforces strict non-overlap across back-to-back short recording, stat, and outro narrated scenes", async () => {
+    const provider = new KokoroTtsProvider({
+      runtimeLoader: async () => ({
+        generate: async () => {
+          const sr = 24_000;
+          const len = Math.round(sr * 2.1); // 2.1s spoken line per scene
+          const tone = new Float32Array(len).fill(0.2);
+          return {
+            save: async (filePath: string) => {
+              await writeFile(filePath, encodeStereoWav(tone, tone, sr));
+            },
+          };
+        },
+      }),
+    });
+
+    const telemetry = parseTelemetry({
+      version: SCHEMA_VERSION,
+      capture: {
+        url: "https://example.com",
+        viewportWidth: 1280,
+        viewportHeight: 720,
+        deviceScaleFactor: 2,
+        fps: 60,
+        durationMs: 1000,
+        rawVideoFile: "raw.mp4",
+        recordingStartEpochMs: 1_798_325_100_000,
+      },
+      scenes: [
+        {
+          id: "s-rec",
+          kind: "recording",
+          title: "Short Rec",
+          narration: "A longer voiceover line than the one second clip.",
+          startMs: 0,
+          endMs: 1000,
+        },
+        {
+          id: "s-stat",
+          kind: "stat",
+          title: "Stats",
+          durationMs: 1000,
+          narration: "Over one hundred thousand stars on GitHub.",
+          stat: { value: 100000, suffix: "+", label: "Stars" },
+          startMs: 1000,
+          endMs: 1000,
+        },
+        {
+          id: "s-outro",
+          kind: "cta-click",
+          title: "CTA",
+          durationMs: 1000,
+          narration: "Try it today for free.",
+          startMs: 1000,
+          endMs: 1000,
+        },
+      ],
+      events: [],
+    });
+
+    const mix = await buildStudioAudioTrack({
+      telemetry,
+      outputPath: path.join(tmpDir, "no-overlap.wav"),
+      config: { audio: "tts", ttsProvider: "kokoro", bgm: { mode: "auto", volume: 0.2, duckDb: -6 } },
+      ttsProviderOverride: provider,
+    });
+
+    expect(mix.voiceSpans).toHaveLength(3);
+    for (let i = 1; i < mix.voiceSpans!.length; i += 1) {
+      const prev = mix.voiceSpans![i - 1]!;
+      const curr = mix.voiceSpans![i]!;
+      expect(curr.startMs).toBeGreaterThanOrEqual(prev.endMs + 200);
+    }
+    expect(mix.adjustedTelemetry!.scenes.every((s) => (s.durationMs ?? 0) >= 2400)).toBe(true);
   });
 });
