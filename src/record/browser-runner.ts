@@ -348,6 +348,9 @@ export async function recordFlow(options: RecordOptions): Promise<RecordResult> 
         durationMs: scene.durationMs,
         caption: scene.caption,
         narration: scene.narration,
+        overlays: scene.overlays,
+        stat: scene.stat,
+        toggleHero: scene.toggleHero,
         startMs: nowMs(),
       });
 

@@ -107,6 +107,9 @@ export class TelemetryCollector {
     durationMs?: number;
     caption?: string;
     narration?: string;
+    overlays?: TelemetrySceneMarker["overlays"];
+    stat?: TelemetrySceneMarker["stat"];
+    toggleHero?: TelemetrySceneMarker["toggleHero"];
     startMs: number;
   }): TelemetrySceneMarker {
     const startMs = this.clampTimestamp(scene.startMs);
@@ -124,6 +127,9 @@ export class TelemetryCollector {
       durationMs: scene.durationMs,
       caption: scene.caption,
       narration: scene.narration,
+      overlays: scene.overlays,
+      stat: scene.stat,
+      toggleHero: scene.toggleHero,
       startMs,
       endMs: startMs,
     };

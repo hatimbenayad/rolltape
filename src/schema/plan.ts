@@ -12,7 +12,14 @@ import {
 const ZoomLevelSchema = z.number().finite().min(1).max(3.2);
 const SettleMsSchema = z.number().int().min(0).max(30_000);
 
-export const SceneKindSchema = z.enum(["recording", "title", "outro"]);
+export const SceneKindSchema = z.enum([
+  "recording",
+  "title",
+  "outro",
+  "stat",
+  "toggle-hero",
+  "cta-click",
+]);
 export type SceneKind = z.infer<typeof SceneKindSchema>;
 
 export const SceneLayoutSchema = z.enum([
@@ -20,8 +27,50 @@ export const SceneLayoutSchema = z.enum([
   "split-left",
   "split-right",
   "headline-top",
+  "macro-card",
+  "tilted-bleed",
 ]);
 export type SceneLayout = z.infer<typeof SceneLayoutSchema>;
+
+export const SceneOverlayTypeSchema = z.enum([
+  "pill",
+  "badge",
+  "notification",
+  "toggle",
+  "sparkle",
+]);
+export type SceneOverlayType = z.infer<typeof SceneOverlayTypeSchema>;
+
+export const SceneOverlayAccentSchema = z.enum(["primary", "danger", "success", "neutral"]);
+export type SceneOverlayAccent = z.infer<typeof SceneOverlayAccentSchema>;
+
+export const SceneOverlaySchema = z.object({
+  type: SceneOverlayTypeSchema.default("pill"),
+  label: z.string().trim().min(1),
+  sublabel: z.string().trim().min(1).optional(),
+  xPct: z.number().finite().min(0).max(100),
+  yPct: z.number().finite().min(0).max(100),
+  rotateDeg: z.number().finite().min(-24).max(24).default(0),
+  delayMs: z.number().int().min(0).max(8000).default(160),
+  accent: SceneOverlayAccentSchema.default("primary"),
+});
+export type SceneOverlay = z.infer<typeof SceneOverlaySchema>;
+
+export const StatBlockSchema = z.object({
+  value: z.number().finite(),
+  prefix: z.string().optional(),
+  suffix: z.string().optional(),
+  label: z.string().trim().min(1),
+  badge: z.string().trim().min(1).optional(),
+});
+export type StatBlock = z.infer<typeof StatBlockSchema>;
+
+export const ToggleHeroSchema = z.object({
+  label: z.string().trim().min(1),
+  sublabel: z.string().trim().min(1).optional(),
+  initialOn: z.boolean().default(false),
+});
+export type ToggleHero = z.infer<typeof ToggleHeroSchema>;
 
 export const SceneTransitionSchema = z.enum([
   "none",
@@ -129,6 +178,9 @@ export const PlanSceneSchema = z
     durationMs: z.number().int().min(400).max(15_000).optional(),
     caption: z.string().trim().min(1).optional(),
     narration: z.string().trim().min(1).optional(),
+    overlays: z.array(SceneOverlaySchema).max(12).optional(),
+    stat: StatBlockSchema.optional(),
+    toggleHero: ToggleHeroSchema.optional(),
     camera: SceneCameraSchema.default(DEFAULT_SCENE_CAMERA),
     steps: z.array(PlanStepSchema).default([]),
   })

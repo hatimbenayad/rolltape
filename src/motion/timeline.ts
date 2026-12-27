@@ -18,6 +18,7 @@ import { solveTransitionTimeline } from "./transitions.js";
 import type { SceneTransitionSeam } from "./transitions.js";
 import type {
   CaptionFrameState,
+  InteractionImpulse,
   KeystrokeHudState,
   MotionFrame,
   MotionTimeline,
@@ -75,6 +76,16 @@ function resolveEffectivePhysics(
   return { cursor, zoom };
 }
 
+function isInterstitialSceneKind(kind: string | undefined): boolean {
+  return (
+    kind === "title" ||
+    kind === "outro" ||
+    kind === "stat" ||
+    kind === "toggle-hero" ||
+    kind === "cta-click"
+  );
+}
+
 function buildSceneSegments(
   telemetry: RollTapeTelemetry,
   fps: number,
@@ -82,6 +93,7 @@ function buildSceneSegments(
   segments: TimelineSceneSegment[];
   totalDurationMs: number;
   titleImpulses: TitleImpulse[];
+  interactionImpulses: InteractionImpulse[];
   seams: SceneTransitionSeam[];
 } {
   const rawScenes = telemetry.scenes;
@@ -107,6 +119,7 @@ function buildSceneSegments(
       ],
       totalDurationMs: captureDurationMs,
       titleImpulses: [],
+      interactionImpulses: [],
       seams: [],
     };
   }
@@ -121,6 +134,7 @@ function buildSceneSegments(
 
   const segments: TimelineSceneSegment[] = [];
   const titleImpulses: TitleImpulse[] = [];
+  const interactionImpulses: InteractionImpulse[] = [];
   const seams: SceneTransitionSeam[] = [];
   let outCursorMs = 0;
 
@@ -134,7 +148,7 @@ function buildSceneSegments(
       seams.push({ tMs: outCursorMs, kind: transition });
     }
 
-    if (kind === "title" || kind === "outro") {
+    if (isInterstitialSceneKind(kind)) {
       const durMs = scene.durationMs ?? DEFAULT_INTERSTITIAL_MS;
       const outStartMs = outCursorMs;
       const outEndMs = outStartMs + durMs;
@@ -154,6 +168,9 @@ function buildSceneSegments(
         titleAnimation: scene.titleAnimation ?? (kind === "title" ? "caret-type" : "blur-reveal"),
         caption: scene.caption,
         narration: scene.narration,
+        overlays: scene.overlays,
+        stat: scene.stat,
+        toggleHero: scene.toggleHero,
         outStartMs,
         outEndMs,
         outStartFrame,
@@ -166,8 +183,27 @@ function buildSceneSegments(
         tMs: Math.round(outStartMs),
         frame: outStartFrame,
         sceneId: scene.id,
-        kind,
+        kind: kind === "outro" || kind === "cta-click" ? "outro" : "title",
       });
+
+      if (kind === "toggle-hero" || kind === "cta-click") {
+        const hitMs = Math.round(outStartMs + durMs * 0.52);
+        interactionImpulses.push({
+          tMs: hitMs,
+          frame: Math.round((hitMs / 1000) * fps),
+          sceneId: scene.id,
+          kind: kind === "toggle-hero" ? "toggle" : "click",
+        });
+      } else if (kind === "stat") {
+        const popMs = Math.round(outStartMs + durMs * 0.45);
+        interactionImpulses.push({
+          tMs: popMs,
+          frame: Math.round((popMs / 1000) * fps),
+          sceneId: scene.id,
+          kind: "stat-pop",
+        });
+      }
+
       outCursorMs = outEndMs;
     } else {
       const videoStartMs = scene.startMs;
@@ -194,6 +230,9 @@ function buildSceneSegments(
         titleAnimation: scene.titleAnimation,
         caption: scene.caption,
         narration: scene.narration,
+        overlays: scene.overlays,
+        stat: scene.stat,
+        toggleHero: scene.toggleHero,
         outStartMs,
         outEndMs,
         outStartFrame,
@@ -209,6 +248,7 @@ function buildSceneSegments(
     segments,
     totalDurationMs: Math.max(100, outCursorMs),
     titleImpulses,
+    interactionImpulses,
     seams,
   };
 }
@@ -342,7 +382,8 @@ export function computeMotionTimeline(
   const dtMs = 1000 / fps;
   const { cursor: cursorCfg, zoom: zoomCfg } = resolveEffectivePhysics(config, rawConfig);
 
-  const { segments, totalDurationMs, titleImpulses, seams } = buildSceneSegments(telemetry, fps);
+  const { segments, totalDurationMs, titleImpulses, interactionImpulses, seams } =
+    buildSceneSegments(telemetry, fps);
   const totalFrames = Math.max(1, Math.ceil((totalDurationMs / 1000) * fps));
 
   // Pre-solve video-domain trajectories across source recording frames
@@ -401,6 +442,7 @@ export function computeMotionTimeline(
     const segSpan = Math.max(1, seg.outEndMs - seg.outStartMs);
     const progress = Math.round(clamp((tMs - seg.outStartMs) / segSpan, 0, 1) * 10_000) / 10_000;
 
+    const elapsedMs = Math.max(0, Math.round((tMs - seg.outStartMs) * 100) / 100);
     const sceneMeta: SceneFrameMeta = {
       id: seg.id,
       kind: seg.kind,
@@ -411,7 +453,11 @@ export function computeMotionTimeline(
       subtitle: seg.subtitle,
       ctaLabel: seg.ctaLabel,
       titleAnimation: seg.titleAnimation,
+      overlays: seg.overlays,
+      stat: seg.stat,
+      toggleHero: seg.toggleHero,
       progress,
+      elapsedMs,
     };
 
     const isRecording = seg.kind === "recording" && seg.videoStartMs !== null;
@@ -424,8 +470,38 @@ export function computeMotionTimeline(
         ? Math.max(0, Math.min(Math.round((videoTimeMs / 1000) * fps), sourceTotalFrames - 1))
         : 0;
 
-    const camera = isRecording ? srcCameraFrames[srcFrameIdx]! : neutralCam;
-    const camera3d = isRecording ? srcCamera3DFrames[srcFrameIdx]! : neutralCam3d;
+    const baseCamera = isRecording ? srcCameraFrames[srcFrameIdx]! : neutralCam;
+    const baseCamera3d = isRecording ? srcCamera3DFrames[srcFrameIdx]! : neutralCam3d;
+
+    // Continuous kinetic 3D dolly drift for aggressive macro-card & tilted-bleed layouts
+    let camera = baseCamera;
+    let camera3d = baseCamera3d;
+    if (isRecording && (seg.layout === "macro-card" || seg.layout === "tilted-bleed")) {
+      const driftBoost = seg.layout === "macro-card" ? 1.28 + progress * 0.08 : 1.04 + progress * 0.07;
+      camera = {
+        ...baseCamera,
+        scale: Math.round(Math.min(3.2, baseCamera.scale * driftBoost) * 10_000) / 10_000,
+      };
+      if (config.camera3d.enabled) {
+        const sweepYaw =
+          seg.layout === "tilted-bleed"
+            ? -14 + progress * 8
+            : -11 + progress * 14;
+        const sweepPitch = seg.layout === "tilted-bleed" ? 11 - progress * 5 : 8 - progress * 4;
+        const sweepRoll = seg.layout === "tilted-bleed" ? -2.4 + progress * 1.4 : -1.5 + progress * 3;
+        const rotateXDeg = Math.round(clamp(baseCamera3d.rotateXDeg * 0.45 + sweepPitch, -24, 24) * 100) / 100;
+        const rotateYDeg = Math.round(clamp(baseCamera3d.rotateYDeg * 0.45 + sweepYaw, -24, 24) * 100) / 100;
+        const rotateZDeg = Math.round(clamp(baseCamera3d.rotateZDeg * 0.45 + sweepRoll, -8, 8) * 100) / 100;
+        camera3d = {
+          ...baseCamera3d,
+          enabled: true,
+          rotateXDeg,
+          rotateYDeg,
+          rotateZDeg,
+          sheenPos: Math.round(clamp(0.2 + progress * 0.65, 0, 1) * 1000) / 1000,
+        };
+      }
+    }
     const spotlight = isRecording ? srcSpotlightFrames[srcFrameIdx]! : inactiveSpotlight;
     const cursor = isRecording
       ? cursorEngine.evaluateFrame(videoTimeMs!, dtMs)
@@ -471,5 +547,6 @@ export function computeMotionTimeline(
     zoomImpulses,
     transitionImpulses,
     titleImpulses,
+    interactionImpulses,
   };
 }
