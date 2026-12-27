@@ -16,6 +16,7 @@ import { runDoctor } from "./doctor.js";
 import { CliArgError, EXIT_CODES, classifyErrorExitCode } from "./exit-codes.js";
 import {
   runFullPipeline,
+  runInspectCommand,
   runPlanCommand,
   runRecordCommand,
   runRenderCommand,
@@ -490,6 +491,89 @@ export function createProgram(hooks?: {
         handleFailure(err, jsonMode);
       }
     });
+
+  // Subcommand: inspect
+  program
+    .command("inspect")
+    .description("Render a single composited PNG frame from a session for visual self-QA")
+    .requiredOption("--session <dir>", "Recorded session directory containing raw.mp4 & telemetry.json")
+    .option("--timestamp <ms>", "Target timestamp in milliseconds")
+    .option("--scene <index>", "0-based scene index to inspect midpoint of")
+    .option(
+      "--profile <name>",
+      "Curated preset profile: product-hunt | x-launch | readme-gif | mobile-reel",
+    )
+    .option("--preset <preset>", "Output preset: 16:9 | 1:1 | 9:16 | gif")
+    .option("--style <style>", "Production style: studio | launch")
+    .option("--pacing <pacing>", "Motion pacing: demo | launch")
+    .option("--theme <theme>", "Studio backdrop theme")
+    .option("--window-frame <style>", "Window/device chrome style")
+    .option("--brand <name>", "Optional corner brand watermark name")
+    .option("--brand-badge <label>", "Optional pill badge next to brand watermark")
+    .option("--brand-position <pos>", "Brand watermark corner")
+    .option("--camera-3d", "Enable 3D perspective camera rig & specular glass sheen")
+    .option("--no-camera-3d", "Disable 3D perspective camera rig")
+    .option("--spotlight", "Enable focus spotlight vignette & accent rim")
+    .option("--no-spotlight", "Disable focus spotlight vignette")
+    .option("--window-url <label>", "Custom display URL in macOS titlebar pill")
+    .option("--out <path>", "Output PNG file path")
+    .option("--json", "Emit JSON metadata to stdout", false)
+    .action(
+      async (
+        opts: SharedRenderFlags & {
+          session: string;
+          timestamp?: string;
+          scene?: string;
+          out?: string;
+        },
+        cmd: Command,
+      ) => {
+        const jsonMode = Boolean(opts.json || cmd.optsWithGlobals().json);
+        try {
+          let timestampMs: number | undefined;
+          if (opts.timestamp !== undefined) {
+            timestampMs = Number(opts.timestamp);
+            if (!Number.isFinite(timestampMs) || timestampMs < 0) {
+              throw new CliArgError(
+                `Invalid --timestamp "${opts.timestamp}". Expected a non-negative number in ms.`,
+              );
+            }
+          }
+
+          let sceneIndex: number | undefined;
+          if (opts.scene !== undefined) {
+            sceneIndex = Number(opts.scene);
+            if (!Number.isInteger(sceneIndex) || sceneIndex < 0) {
+              throw new CliArgError(
+                `Invalid --scene "${opts.scene}". Expected a non-negative integer index.`,
+              );
+            }
+          }
+
+          const config = buildRenderConfigFromFlags(opts);
+          const spinner = jsonMode ? undefined : clack.spinner();
+          spinner?.start("Rendering inspection still...");
+          const still = await runInspectCommand({
+            sessionDir: opts.session,
+            outPath: opts.out,
+            timestampMs,
+            sceneIndex,
+            config,
+          });
+          if (jsonMode) {
+            writeJson({ ok: true, ...still });
+          } else {
+            spinner?.stop(
+              `Saved ${still.outputPath} (${still.width}x${still.height}, scene=${still.sceneKind}/${still.sceneLayout}, zoom=${still.cameraScale}x)`,
+            );
+            clack.outro("Frame inspection ready.");
+          }
+          setCode(EXIT_CODES.OK);
+        } catch (err) {
+          handleFailure(err, jsonMode);
+        }
+      },
+    );
 
   // Subcommand: doctor
   program
