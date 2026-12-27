@@ -5,7 +5,7 @@ import { KeystrokeHud } from "./components/KeystrokeHud.js";
 import { SyntheticCursor } from "./components/SyntheticCursor.js";
 import { WindowFrame } from "./components/WindowFrame.js";
 import { computeWindowLayout } from "./presets.js";
-import { STUDIO_THEMES } from "./themes.js";
+import { getThemePalette } from "./themes.js";
 import type { RollTapeCompositionProps } from "./types.js";
 
 export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
@@ -19,7 +19,7 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
   const frameIndex = useCurrentFrame();
   const safeFrameIndex = Math.max(0, Math.min(frameIndex, timeline.frames.length - 1));
   const motion = timeline.frames[safeFrameIndex]!;
-  const theme = STUDIO_THEMES[config.theme];
+  const theme = getThemePalette(config.theme);
 
   const hasAnyCaption =
     config.captions && telemetry.scenes.some((scene) => Boolean(scene.caption));
