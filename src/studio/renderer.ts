@@ -249,7 +249,11 @@ export async function renderStudioStill(
       height: presetSpec.height,
       frame: clampedFrame,
       tMs: frameState.tMs,
+      sceneKind: frameState.scene.kind,
+      sceneLayout: frameState.scene.layout,
       cameraScale: frameState.camera.scale,
+      camera3d: frameState.camera3d,
+      spotlightActive: frameState.spotlight.active,
       cursor: {
         x: frameState.cursor.x,
         y: frameState.cursor.y,
