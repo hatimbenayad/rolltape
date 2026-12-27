@@ -333,3 +333,43 @@ describe("U14 Launch Plan & Telemetry schema extensions", () => {
     expect(telemetry.events[0]).toMatchObject({ type: "click", zoomHint: 2.8, spotlight: true });
   });
 });
+
+describe("U15 Launch RenderConfig schema extensions", () => {
+  it("preserves v0.1 defaults and parses full launch config overrides", () => {
+    const defaults = parseRenderConfig();
+    expect(defaults.style).toBe("studio");
+    expect(defaults.pacing).toBe("demo");
+    expect(defaults.camera3d.enabled).toBe(false);
+    expect(defaults.spotlight.enabled).toBe(false);
+    expect(defaults.bgm.mode).toBe("off");
+
+    const launch = parseRenderConfig({
+      preset: "9:16",
+      style: "launch",
+      pacing: "launch",
+      theme: "apple-clean",
+      windowFrame: "iphone-dark",
+      zoom: { defaultFocusZoom: 2.2, maxZoom: 3.2 },
+      camera3d: { enabled: true, entrancePitchDeg: 14, clickTiltDeg: 8 },
+      spotlight: { enabled: true, dimOpacity: 0.4 },
+      brand: { name: "PulseBoard", position: "top-left" },
+      bgm: { mode: "auto", volume: 0.22, duckDb: -6 },
+    });
+    expect(launch.style).toBe("launch");
+    expect(launch.theme).toBe("apple-clean");
+    expect(launch.windowFrame).toBe("iphone-dark");
+    expect(launch.zoom.maxZoom).toBe(3.2);
+    expect(launch.camera3d.enabled).toBe(true);
+    expect(launch.spotlight.enabled).toBe(true);
+    expect(launch.brand.name).toBe("PulseBoard");
+    expect(launch.bgm.mode).toBe("auto");
+  });
+
+  it("rejects bgm mode 'file' without path and zoom above 3.2", () => {
+    expect(safeParseRenderConfig({ bgm: { mode: "file" } }).success).toBe(false);
+    expect(
+      safeParseRenderConfig({ bgm: { mode: "file", path: "./music.mp3" } }).success,
+    ).toBe(true);
+    expect(safeParseRenderConfig({ zoom: { maxZoom: 3.5 } }).success).toBe(false);
+  });
+});

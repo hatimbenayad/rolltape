@@ -4,12 +4,21 @@ import { RollTapeValidationError } from "./common.js";
 export const RenderPresetSchema = z.enum(["16:9", "1:1", "9:16", "gif"]);
 export type RenderPreset = z.infer<typeof RenderPresetSchema>;
 
+export const RenderStyleSchema = z.enum(["studio", "launch"]);
+export type RenderStyle = z.infer<typeof RenderStyleSchema>;
+
+export const RenderPacingSchema = z.enum(["demo", "launch"]);
+export type RenderPacing = z.infer<typeof RenderPacingSchema>;
+
 export const StudioThemeSchema = z.enum([
   "studio-dark",
   "aurora",
   "sunset",
   "slate",
   "minimal-light",
+  "apple-clean",
+  "pastel-aurora",
+  "violet-glow",
 ]);
 export type StudioTheme = z.infer<typeof StudioThemeSchema>;
 
@@ -18,6 +27,8 @@ export const WindowFrameStyleSchema = z.enum([
   "macos-light",
   "minimal",
   "none",
+  "iphone-dark",
+  "iphone-light",
 ]);
 export type WindowFrameStyle = z.infer<typeof WindowFrameStyleSchema>;
 
@@ -59,8 +70,8 @@ export const DEFAULT_CURSOR_PHYSICS: CursorPhysicsConfig = {
 export const ZoomPhysicsConfigSchema = z
   .object({
     enabled: z.boolean().default(true),
-    defaultFocusZoom: z.number().finite().min(1).max(2.5).default(1.55),
-    maxZoom: z.number().finite().min(1).max(2.5).default(2.0),
+    defaultFocusZoom: z.number().finite().min(1).max(3.2).default(1.55),
+    maxZoom: z.number().finite().min(1).max(3.2).default(2.0),
     stiffness: z.number().finite().min(20).max(500).default(140),
     damping: z.number().finite().min(5).max(100).default(22),
     mass: z.number().finite().min(0.2).max(5).default(1),
@@ -89,8 +100,88 @@ export const DEFAULT_ZOOM_PHYSICS: ZoomPhysicsConfig = {
   mergeWindowMs: 1400,
 };
 
+export const Camera3DConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  perspectivePx: z.number().int().min(600).max(3000).default(1600),
+  entrancePitchDeg: z.number().finite().min(-30).max(30).default(10),
+  entranceYawDeg: z.number().finite().min(-30).max(30).default(-12),
+  clickTiltDeg: z.number().finite().min(0).max(18).default(6),
+  sheen: z.boolean().default(true),
+});
+export type Camera3DConfig = z.infer<typeof Camera3DConfigSchema>;
+
+export const DEFAULT_CAMERA_3D_CONFIG: Camera3DConfig = {
+  enabled: false,
+  perspectivePx: 1600,
+  entrancePitchDeg: 10,
+  entranceYawDeg: -12,
+  clickTiltDeg: 6,
+  sheen: true,
+};
+
+export const SpotlightConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  dimOpacity: z.number().finite().min(0).max(0.85).default(0.34),
+  radiusPaddingPx: z.number().finite().min(0).max(48).default(10),
+});
+export type SpotlightConfig = z.infer<typeof SpotlightConfigSchema>;
+
+export const DEFAULT_SPOTLIGHT_CONFIG: SpotlightConfig = {
+  enabled: false,
+  dimOpacity: 0.34,
+  radiusPaddingPx: 10,
+};
+
+export const BrandPositionSchema = z.enum([
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+]);
+export type BrandPosition = z.infer<typeof BrandPositionSchema>;
+
+export const BrandWatermarkConfigSchema = z.object({
+  name: z.string().trim().min(1).optional(),
+  badge: z.string().trim().min(1).optional(),
+  position: BrandPositionSchema.default("top-left"),
+});
+export type BrandWatermarkConfig = z.infer<typeof BrandWatermarkConfigSchema>;
+
+export const DEFAULT_BRAND_CONFIG: BrandWatermarkConfig = {
+  position: "top-left",
+};
+
+export const BgmModeSchema = z.enum(["off", "auto", "file"]);
+export type BgmMode = z.infer<typeof BgmModeSchema>;
+
+export const BgmConfigSchema = z
+  .object({
+    mode: BgmModeSchema.default("off"),
+    path: z.string().trim().min(1).optional(),
+    volume: z.number().finite().min(0).max(1).default(0.24),
+    duckDb: z.number().finite().min(-24).max(0).default(-6),
+  })
+  .superRefine((cfg, ctx) => {
+    if (cfg.mode === "file" && !cfg.path) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["path"],
+        message: 'BGM file path is required when bgm.mode is "file"',
+      });
+    }
+  });
+export type BgmConfig = z.infer<typeof BgmConfigSchema>;
+
+export const DEFAULT_BGM_CONFIG: BgmConfig = {
+  mode: "off",
+  volume: 0.24,
+  duckDb: -6,
+};
+
 export const RenderConfigSchema = z.object({
   preset: RenderPresetSchema.default("16:9"),
+  style: RenderStyleSchema.default("studio"),
+  pacing: RenderPacingSchema.default("demo"),
   theme: StudioThemeSchema.default("studio-dark"),
   windowFrame: WindowFrameStyleSchema.default("macos-dark"),
   audio: AudioModeSchema.default("sfx"),
@@ -103,6 +194,10 @@ export const RenderConfigSchema = z.object({
   windowUrl: z.string().trim().min(1).optional(),
   cursor: CursorPhysicsConfigSchema.default(DEFAULT_CURSOR_PHYSICS),
   zoom: ZoomPhysicsConfigSchema.default(DEFAULT_ZOOM_PHYSICS),
+  camera3d: Camera3DConfigSchema.default(DEFAULT_CAMERA_3D_CONFIG),
+  spotlight: SpotlightConfigSchema.default(DEFAULT_SPOTLIGHT_CONFIG),
+  brand: BrandWatermarkConfigSchema.default(DEFAULT_BRAND_CONFIG),
+  bgm: BgmConfigSchema.default(DEFAULT_BGM_CONFIG),
 });
 export type RenderConfig = z.infer<typeof RenderConfigSchema>;
 

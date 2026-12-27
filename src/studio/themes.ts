@@ -13,7 +13,7 @@ export interface ThemePalette {
   rippleColor: string;
 }
 
-export const STUDIO_THEMES: Record<StudioTheme, ThemePalette> = {
+export const STUDIO_THEMES: Record<string, ThemePalette> = {
   "studio-dark": {
     id: "studio-dark",
     backgroundCss:
@@ -80,3 +80,7 @@ export const STUDIO_THEMES: Record<StudioTheme, ThemePalette> = {
     rippleColor: "rgba(79, 70, 229, 0.85)",
   },
 };
+
+export function getThemePalette(theme: StudioTheme): ThemePalette {
+  return STUDIO_THEMES[theme] ?? STUDIO_THEMES["studio-dark"]!;
+}
