@@ -286,3 +286,83 @@ describe("U16 Launch storyboarder (auto-hook, layouts & CTA outro)", () => {
     expect(studioPlan.scenes.every((s) => s.kind === "recording")).toBe(true);
   });
 });
+
+describe("U17 Launch pacing profile & macro-zoom / spotlight hints", () => {
+  it("applies tighter wait/settle/typing budgets, macro zooms >= 2.2, spotlight, and transitions in launch pacing", () => {
+    const discovery: DiscoveryResult = {
+      url: "http://localhost:3000",
+      title: "PulseBoard",
+      headings: ["PulseBoard"],
+      elements: [
+        scoreElement({
+          selector: '[data-testid="new-task-btn"]',
+          tag: "button",
+          role: "button",
+          label: "New Task",
+          boundingBox: { x: 800, y: 260, width: 120, height: 42 },
+          inViewport: true,
+          hasTestId: true,
+          hasId: false,
+          isPrimaryStyled: true,
+          inNav: false,
+        }),
+        scoreElement({
+          selector: '[data-testid="task-input"]',
+          tag: "input",
+          role: "textbox",
+          label: "Task title",
+          boundingBox: { x: 200, y: 260, width: 400, height: 42 },
+          inViewport: true,
+          hasTestId: true,
+          hasId: false,
+          isPrimaryStyled: false,
+          inNav: false,
+          inputType: "text",
+          placeholder: "Add task title...",
+        }),
+        scoreElement({
+          selector: '[data-testid="tab-analytics"]',
+          tag: "button",
+          role: "tab",
+          label: "Analytics",
+          boundingBox: { x: 460, y: 40, width: 100, height: 34 },
+          inViewport: true,
+          hasTestId: true,
+          hasId: false,
+          isPrimaryStyled: false,
+          inNav: true,
+        }),
+      ],
+      pageHeight: 900,
+      viewportWidth: 1440,
+      viewportHeight: 900,
+    };
+
+    const demoPlan = buildDeterministicPlan(discovery, { style: "studio", pacing: "demo" });
+    const launchPlan = buildDeterministicPlan(discovery, { style: "launch", pacing: "launch" });
+
+    const sumStepTime = (plan: ReturnType<typeof buildDeterministicPlan>) =>
+      plan.scenes
+        .filter((s) => s.kind === "recording")
+        .flatMap((s) => s.steps)
+        .reduce((acc, step) => {
+          if (step.action === "wait") return acc + step.ms;
+          if (step.action === "hover") return acc + step.durationMs;
+          return acc + step.settleMs;
+        }, 0);
+
+    expect(sumStepTime(launchPlan)).toBeLessThan(sumStepTime(demoPlan));
+
+    const workflowScene = launchPlan.scenes.find((s) => s.id === "scene-2-workflow");
+    expect(workflowScene?.transition).toBe("whip-left");
+    const firstClick = workflowScene?.steps.find((s) => s.action === "click");
+    expect(firstClick?.action).toBe("click");
+    if (firstClick?.action === "click") {
+      expect(firstClick.zoom).toBeGreaterThanOrEqual(2.2);
+      expect(firstClick.spotlight).toBe(true);
+    }
+
+    const exploreScene = launchPlan.scenes.find((s) => s.id === "scene-3-explore");
+    expect(exploreScene?.transition).toBe("whip-up");
+  });
+});
