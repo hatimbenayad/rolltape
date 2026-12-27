@@ -120,7 +120,13 @@ describe("U07 audio timeline mixer, TTS fallback & Remotion audio muxing", () =>
       config: { audio: "off" },
     });
     expect(res.audioPath).toBeUndefined();
-    expect(res.sfxCounts).toEqual({ clicks: 0, keys: 0, whooshes: 0 });
+    expect(res.sfxCounts).toEqual({
+      clicks: 0,
+      keys: 0,
+      whooshes: 0,
+      transitions: 0,
+      titlePops: 0,
+    });
   });
 
   it("aligns click, keystroke, and zoom-whoosh energy to exact telemetry timestamps", async () => {
