@@ -1,13 +1,30 @@
-import { parseRenderConfig } from "../schema/index.js";
-import type { RenderConfig, RollTapeTelemetry } from "../schema/index.js";
+import {
+  DEFAULT_CURSOR_PHYSICS,
+  DEFAULT_ZOOM_PHYSICS,
+  parseRenderConfig,
+} from "../schema/index.js";
+import type {
+  CursorPhysicsConfig,
+  RenderConfig,
+  RollTapeTelemetry,
+  ZoomPhysicsConfig,
+} from "../schema/index.js";
 import { clamp } from "./bezier.js";
 import { solveCameraTimeline } from "./camera-engine.js";
+import { createNeutralCamera3D, solveCamera3DTimeline } from "./camera3d.js";
 import { CursorEngine } from "./cursor-engine.js";
+import { createInactiveSpotlight, solveSpotlightTimeline } from "./spotlight-engine.js";
+import { solveTransitionTimeline } from "./transitions.js";
+import type { SceneTransitionSeam } from "./transitions.js";
 import type {
   CaptionFrameState,
   KeystrokeHudState,
   MotionFrame,
   MotionTimeline,
+  SceneFrameMeta,
+  TimelineSceneSegment,
+  TitleImpulse,
+  ZoomImpulse,
 } from "./types.js";
 
 interface KeystrokeSegment {
@@ -21,6 +38,193 @@ const HUD_HOLD_MS = 950;
 const HUD_FADE_IN_MS = 120;
 const HUD_FADE_OUT_MS = 220;
 const CAPTION_FADE_MS = 260;
+const DEFAULT_INTERSTITIAL_MS = 1800;
+
+function resolveEffectivePhysics(
+  config: RenderConfig,
+  rawConfig?: Partial<RenderConfig>,
+): { cursor: CursorPhysicsConfig; zoom: ZoomPhysicsConfig } {
+  if (config.pacing !== "launch") {
+    return { cursor: config.cursor, zoom: config.zoom };
+  }
+
+  const hasCustomZoom = rawConfig?.zoom !== undefined;
+  const hasCustomCursor = rawConfig?.cursor !== undefined;
+
+  const zoom: ZoomPhysicsConfig = hasCustomZoom
+    ? config.zoom
+    : {
+        ...DEFAULT_ZOOM_PHYSICS,
+        ...config.zoom,
+        stiffness: 210,
+        damping: 24,
+        holdMs: 760,
+        mergeWindowMs: 950,
+        maxZoom: Math.max(config.zoom.maxZoom, 2.8),
+      };
+
+  const cursor: CursorPhysicsConfig = hasCustomCursor
+    ? config.cursor
+    : {
+        ...DEFAULT_CURSOR_PHYSICS,
+        ...config.cursor,
+        minTravelMs: 160,
+        maxTravelMs: 420,
+      };
+
+  return { cursor, zoom };
+}
+
+function buildSceneSegments(
+  telemetry: RollTapeTelemetry,
+  fps: number,
+): {
+  segments: TimelineSceneSegment[];
+  totalDurationMs: number;
+  titleImpulses: TitleImpulse[];
+  seams: SceneTransitionSeam[];
+} {
+  const rawScenes = telemetry.scenes;
+  const captureDurationMs = telemetry.capture.durationMs;
+
+  if (rawScenes.length === 0) {
+    const outDurationFrames = Math.max(1, Math.ceil((captureDurationMs / 1000) * fps));
+    return {
+      segments: [
+        {
+          id: "recording-default",
+          kind: "recording",
+          layout: "center",
+          transition: "none",
+          title: "Recording",
+          outStartMs: 0,
+          outEndMs: captureDurationMs,
+          outStartFrame: 0,
+          outDurationFrames,
+          videoStartMs: 0,
+          videoEndMs: captureDurationMs,
+        },
+      ],
+      totalDurationMs: captureDurationMs,
+      titleImpulses: [],
+      seams: [],
+    };
+  }
+
+  const lastRecordingIndex = (() => {
+    for (let i = rawScenes.length - 1; i >= 0; i -= 1) {
+      const k = rawScenes[i]!.kind ?? "recording";
+      if (k === "recording") return i;
+    }
+    return -1;
+  })();
+
+  const segments: TimelineSceneSegment[] = [];
+  const titleImpulses: TitleImpulse[] = [];
+  const seams: SceneTransitionSeam[] = [];
+  let outCursorMs = 0;
+
+  for (let i = 0; i < rawScenes.length; i += 1) {
+    const scene = rawScenes[i]!;
+    const kind = scene.kind ?? "recording";
+    const layout = scene.layout ?? "center";
+    const transition = scene.transition ?? "none";
+
+    if (i > 0 && transition !== "none") {
+      seams.push({ tMs: outCursorMs, kind: transition });
+    }
+
+    if (kind === "title" || kind === "outro") {
+      const durMs = scene.durationMs ?? DEFAULT_INTERSTITIAL_MS;
+      const outStartMs = outCursorMs;
+      const outEndMs = outStartMs + durMs;
+      const outStartFrame = Math.round((outStartMs / 1000) * fps);
+      const outDurationFrames = Math.max(1, Math.round((durMs / 1000) * fps));
+
+      segments.push({
+        id: scene.id,
+        kind,
+        layout,
+        transition,
+        title: scene.title,
+        headline: scene.headline ?? scene.title,
+        accentWord: scene.accentWord,
+        subtitle: scene.subtitle,
+        ctaLabel: scene.ctaLabel,
+        titleAnimation: scene.titleAnimation ?? (kind === "title" ? "caret-type" : "blur-reveal"),
+        caption: scene.caption,
+        narration: scene.narration,
+        outStartMs,
+        outEndMs,
+        outStartFrame,
+        outDurationFrames,
+        videoStartMs: null,
+        videoEndMs: null,
+      });
+
+      titleImpulses.push({
+        tMs: Math.round(outStartMs),
+        frame: outStartFrame,
+        sceneId: scene.id,
+        kind,
+      });
+      outCursorMs = outEndMs;
+    } else {
+      const videoStartMs = scene.startMs;
+      const videoEndMs =
+        i === lastRecordingIndex
+          ? Math.max(scene.endMs, captureDurationMs)
+          : Math.max(scene.startMs, scene.endMs);
+      const durMs = Math.max(100, videoEndMs - videoStartMs);
+      const outStartMs = outCursorMs;
+      const outEndMs = outStartMs + durMs;
+      const outStartFrame = Math.round((outStartMs / 1000) * fps);
+      const outDurationFrames = Math.max(1, Math.round((durMs / 1000) * fps));
+
+      segments.push({
+        id: scene.id,
+        kind: "recording",
+        layout,
+        transition,
+        title: scene.title,
+        headline: scene.headline,
+        accentWord: scene.accentWord,
+        subtitle: scene.subtitle,
+        ctaLabel: scene.ctaLabel,
+        titleAnimation: scene.titleAnimation,
+        caption: scene.caption,
+        narration: scene.narration,
+        outStartMs,
+        outEndMs,
+        outStartFrame,
+        outDurationFrames,
+        videoStartMs,
+        videoEndMs,
+      });
+      outCursorMs = outEndMs;
+    }
+  }
+
+  return {
+    segments,
+    totalDurationMs: Math.max(100, outCursorMs),
+    titleImpulses,
+    seams,
+  };
+}
+
+function findSegmentAt(
+  segments: readonly TimelineSceneSegment[],
+  tMs: number,
+): TimelineSceneSegment {
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]!;
+    if (tMs >= seg.outStartMs && tMs < seg.outEndMs) {
+      return seg;
+    }
+  }
+  return segments[segments.length - 1]!;
+}
 
 function buildKeystrokeSegments(telemetry: RollTapeTelemetry): KeystrokeSegment[] {
   const keyEvents = telemetry.events.filter((e) => e.type === "key");
@@ -68,18 +272,18 @@ function buildKeystrokeSegments(telemetry: RollTapeTelemetry): KeystrokeSegment[
 
 function evaluateKeystrokeHud(
   segments: readonly KeystrokeSegment[],
-  tMs: number,
+  videoTimeMs: number | null,
   enabled: boolean,
 ): KeystrokeHudState {
-  if (!enabled) {
+  if (!enabled || videoTimeMs === null) {
     return { visible: false, label: "", isShortcut: false, opacity: 0 };
   }
 
   for (let i = segments.length - 1; i >= 0; i -= 1) {
     const seg = segments[i]!;
-    if (tMs >= seg.startMs && tMs <= seg.endMs) {
-      const inFactor = clamp((tMs - seg.startMs) / HUD_FADE_IN_MS, 0, 1);
-      const outFactor = clamp((seg.endMs - tMs) / HUD_FADE_OUT_MS, 0, 1);
+    if (videoTimeMs >= seg.startMs && videoTimeMs <= seg.endMs) {
+      const inFactor = clamp((videoTimeMs - seg.startMs) / HUD_FADE_IN_MS, 0, 1);
+      const outFactor = clamp((seg.endMs - videoTimeMs) / HUD_FADE_OUT_MS, 0, 1);
       const opacity = Math.round(Math.min(inFactor, outFactor) * 1000) / 1000;
       return {
         visible: opacity > 0.01,
@@ -93,33 +297,40 @@ function evaluateKeystrokeHud(
   return { visible: false, label: "", isShortcut: false, opacity: 0 };
 }
 
-function evaluateCaption(
-  telemetry: RollTapeTelemetry,
+function evaluateCaptionForSegment(
+  seg: TimelineSceneSegment,
   tMs: number,
   enabled: boolean,
 ): CaptionFrameState {
-  if (!enabled) {
+  if (!enabled || seg.kind !== "recording" || !seg.caption) {
     return { visible: false, sceneId: "", text: "", opacity: 0, translateYPx: 10 };
   }
 
-  for (const scene of telemetry.scenes) {
-    if (!scene.caption) continue;
-    if (tMs >= scene.startMs && tMs <= scene.endMs) {
-      const inFactor = clamp((tMs - scene.startMs) / CAPTION_FADE_MS, 0, 1);
-      const outFactor = clamp((scene.endMs - tMs) / CAPTION_FADE_MS, 0, 1);
-      const opacity = Math.round(Math.min(inFactor, outFactor) * 1000) / 1000;
-      const translateYPx = Math.round((1 - inFactor) * 10 * 100) / 100;
-      return {
-        visible: opacity > 0.01,
-        sceneId: scene.id,
-        text: scene.caption,
-        opacity,
-        translateYPx,
-      };
+  const inFactor = clamp((tMs - seg.outStartMs) / CAPTION_FADE_MS, 0, 1);
+  const outFactor = clamp((seg.outEndMs - tMs) / CAPTION_FADE_MS, 0, 1);
+  const opacity = Math.round(Math.min(inFactor, outFactor) * 1000) / 1000;
+  const translateYPx = Math.round((1 - inFactor) * 10 * 100) / 100;
+  return {
+    visible: opacity > 0.01,
+    sceneId: seg.id,
+    text: seg.caption,
+    opacity,
+    translateYPx,
+  };
+}
+
+function mapVideoMsToOutputMs(
+  segments: readonly TimelineSceneSegment[],
+  videoMs: number,
+): number {
+  for (const seg of segments) {
+    if (seg.videoStartMs !== null && seg.videoEndMs !== null) {
+      if (videoMs >= seg.videoStartMs && videoMs <= seg.videoEndMs) {
+        return seg.outStartMs + (videoMs - seg.videoStartMs);
+      }
     }
   }
-
-  return { visible: false, sceneId: "", text: "", opacity: 0, translateYPx: 10 };
+  return videoMs;
 }
 
 export function computeMotionTimeline(
@@ -128,32 +339,122 @@ export function computeMotionTimeline(
 ): MotionTimeline {
   const config = parseRenderConfig(rawConfig);
   const fps = config.fps;
-  const durationMs = telemetry.capture.durationMs;
-  const totalFrames = Math.max(1, Math.ceil((durationMs / 1000) * fps));
   const dtMs = 1000 / fps;
+  const { cursor: cursorCfg, zoom: zoomCfg } = resolveEffectivePhysics(config, rawConfig);
 
-  const cursorEngine = new CursorEngine(telemetry, config.cursor);
-  const { cameraFrames, zoomImpulses } = solveCameraTimeline(
+  const { segments, totalDurationMs, titleImpulses, seams } = buildSceneSegments(telemetry, fps);
+  const totalFrames = Math.max(1, Math.ceil((totalDurationMs / 1000) * fps));
+
+  // Pre-solve video-domain trajectories across source recording frames
+  const sourceTotalFrames = Math.max(1, Math.ceil((telemetry.capture.durationMs / 1000) * fps));
+  const cursorEngine = new CursorEngine(telemetry, cursorCfg);
+  const { cameraFrames: srcCameraFrames, zoomImpulses: srcZoomImpulses } = solveCameraTimeline(
     telemetry,
-    config.zoom,
+    zoomCfg,
+    fps,
+    sourceTotalFrames,
+  );
+  const srcCamera3DFrames = solveCamera3DTimeline(
+    telemetry,
+    config.camera3d,
+    fps,
+    sourceTotalFrames,
+  );
+  const srcSpotlightFrames = solveSpotlightTimeline(
+    telemetry,
+    config.spotlight,
+    fps,
+    sourceTotalFrames,
+  );
+  const { transitionFrames, transitionImpulses } = solveTransitionTimeline(
+    seams,
     fps,
     totalFrames,
   );
   const keystrokeSegments = buildKeystrokeSegments(telemetry);
 
+  // Remap zoom impulses from source video clock -> stitched output timeline clock
+  const zoomImpulses: ZoomImpulse[] = srcZoomImpulses.map((imp) => {
+    const outMs = Math.round(mapVideoMsToOutputMs(segments, imp.tMs));
+    return {
+      ...imp,
+      tMs: outMs,
+      frame: Math.round((outMs / 1000) * fps),
+    };
+  });
+
+  const neutralCam = {
+    scale: 1,
+    focusX: 0.5,
+    focusY: 0.5,
+    translateXRatio: 0,
+    translateYRatio: 0,
+    zoomVelocity: 0,
+  };
+  const neutralCam3d = createNeutralCamera3D(config.camera3d.perspectivePx);
+  const inactiveSpotlight = createInactiveSpotlight();
+
   const frames: MotionFrame[] = [];
   for (let frame = 0; frame < totalFrames; frame += 1) {
     const tMs = Math.round((frame / fps) * 1000 * 100) / 100;
-    const camera = cameraFrames[frame]!;
-    const cursor = cursorEngine.evaluateFrame(tMs, dtMs);
-    const keystrokeHud = evaluateKeystrokeHud(keystrokeSegments, tMs, config.keystrokes);
-    const caption = evaluateCaption(telemetry, tMs, config.captions);
+    const seg = findSegmentAt(segments, tMs);
+    const segSpan = Math.max(1, seg.outEndMs - seg.outStartMs);
+    const progress = Math.round(clamp((tMs - seg.outStartMs) / segSpan, 0, 1) * 10_000) / 10_000;
+
+    const sceneMeta: SceneFrameMeta = {
+      id: seg.id,
+      kind: seg.kind,
+      layout: seg.layout,
+      title: seg.title,
+      headline: seg.headline,
+      accentWord: seg.accentWord,
+      subtitle: seg.subtitle,
+      ctaLabel: seg.ctaLabel,
+      titleAnimation: seg.titleAnimation,
+      progress,
+    };
+
+    const isRecording = seg.kind === "recording" && seg.videoStartMs !== null;
+    const videoTimeMs = isRecording
+      ? Math.round((seg.videoStartMs! + (tMs - seg.outStartMs)) * 100) / 100
+      : null;
+
+    const srcFrameIdx =
+      videoTimeMs !== null
+        ? Math.max(0, Math.min(Math.round((videoTimeMs / 1000) * fps), sourceTotalFrames - 1))
+        : 0;
+
+    const camera = isRecording ? srcCameraFrames[srcFrameIdx]! : neutralCam;
+    const camera3d = isRecording ? srcCamera3DFrames[srcFrameIdx]! : neutralCam3d;
+    const spotlight = isRecording ? srcSpotlightFrames[srcFrameIdx]! : inactiveSpotlight;
+    const cursor = isRecording
+      ? cursorEngine.evaluateFrame(videoTimeMs!, dtMs)
+      : {
+          x: telemetry.capture.viewportWidth * 0.5,
+          y: telemetry.capture.viewportHeight * 0.5,
+          normX: 0.5,
+          normY: 0.5,
+          visible: false,
+          scale: 1,
+          tiltDeg: 0,
+          clicking: false,
+          ripples: [],
+        };
+
+    const keystrokeHud = evaluateKeystrokeHud(keystrokeSegments, videoTimeMs, config.keystrokes);
+    const caption = evaluateCaptionForSegment(seg, tMs, config.captions);
+    const transition = transitionFrames[frame]!;
 
     frames.push({
       frame,
       tMs,
+      videoTimeMs,
+      scene: sceneMeta,
       cursor,
       camera,
+      camera3d,
+      spotlight,
+      transition,
       keystrokeHud,
       caption,
     });
@@ -162,10 +463,13 @@ export function computeMotionTimeline(
   return {
     fps,
     totalFrames,
-    durationMs,
+    durationMs: totalDurationMs,
     viewportWidth: telemetry.capture.viewportWidth,
     viewportHeight: telemetry.capture.viewportHeight,
+    segments,
     frames,
     zoomImpulses,
+    transitionImpulses,
+    titleImpulses,
   };
 }
