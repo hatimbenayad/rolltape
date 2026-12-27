@@ -1,4 +1,9 @@
-import type { SceneTransition } from "../schema/index.js";
+import type {
+  SceneKind,
+  SceneLayout,
+  SceneTransition,
+  TitleAnimation,
+} from "../schema/index.js";
 
 export interface Point2D {
   x: number;
@@ -73,6 +78,13 @@ export interface TransitionImpulse {
   kind: Exclude<SceneTransition, "none">;
 }
 
+export interface TitleImpulse {
+  tMs: number;
+  frame: number;
+  sceneId: string;
+  kind: "title" | "outro";
+}
+
 export interface KeystrokeHudState {
   visible: boolean;
   label: string;
@@ -95,11 +107,50 @@ export interface ZoomImpulse {
   magnitude: number;
 }
 
+export interface TimelineSceneSegment {
+  id: string;
+  kind: SceneKind;
+  layout: SceneLayout;
+  transition: SceneTransition;
+  title: string;
+  headline?: string;
+  accentWord?: string;
+  subtitle?: string;
+  ctaLabel?: string;
+  titleAnimation?: TitleAnimation;
+  caption?: string;
+  narration?: string;
+  outStartMs: number;
+  outEndMs: number;
+  outStartFrame: number;
+  outDurationFrames: number;
+  videoStartMs: number | null;
+  videoEndMs: number | null;
+}
+
+export interface SceneFrameMeta {
+  id: string;
+  kind: SceneKind;
+  layout: SceneLayout;
+  title: string;
+  headline?: string;
+  accentWord?: string;
+  subtitle?: string;
+  ctaLabel?: string;
+  titleAnimation?: TitleAnimation;
+  progress: number;
+}
+
 export interface MotionFrame {
   frame: number;
   tMs: number;
+  videoTimeMs: number | null;
+  scene: SceneFrameMeta;
   cursor: CursorFrameState;
   camera: CameraFrameState;
+  camera3d: Camera3DFrameState;
+  spotlight: SpotlightFrameState;
+  transition: TransitionFrameState;
   keystrokeHud: KeystrokeHudState;
   caption: CaptionFrameState;
 }
@@ -110,6 +161,9 @@ export interface MotionTimeline {
   durationMs: number;
   viewportWidth: number;
   viewportHeight: number;
+  segments: TimelineSceneSegment[];
   frames: MotionFrame[];
   zoomImpulses: ZoomImpulse[];
+  transitionImpulses: TransitionImpulse[];
+  titleImpulses: TitleImpulse[];
 }
