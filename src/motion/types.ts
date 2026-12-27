@@ -34,6 +34,15 @@ export interface CameraFrameState {
   zoomVelocity: number;
 }
 
+export interface Camera3DFrameState {
+  enabled: boolean;
+  perspectivePx: number;
+  rotateXDeg: number;
+  rotateYDeg: number;
+  rotateZDeg: number;
+  sheenPos: number;
+}
+
 export interface KeystrokeHudState {
   visible: boolean;
   label: string;
