@@ -14,6 +14,9 @@ export {
 } from "./components/WindowFrame.js";
 export { buildSpotlightCutoutPath } from "./components/FocusSpotlight.js";
 export { getBrandPositionStyle } from "./components/BrandWatermark.js";
+export { computeOverlayMotion } from "./components/FloatingOverlays.js";
+export { formatAnimatedStatValue } from "./components/StatCountScene.js";
+export { computeInteractiveCursorState } from "./components/InteractiveHeroScene.js";
 export { buildTransitionStageStyle } from "./RollTapeComposition.js";
 export * from "./gif-encoder.js";
 export * from "./renderer.js";
