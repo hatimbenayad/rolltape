@@ -20,8 +20,10 @@ import {
   runRecordCommand,
   runRenderCommand,
 } from "./orchestrator.js";
+import { resolveLaunchProfile } from "./profiles.js";
 
 export interface SharedRenderFlags {
+  profile?: string;
   preset?: string;
   style?: string;
   pacing?: string;
@@ -77,77 +79,94 @@ export function parseBgmFlag(raw: string): { mode: "off" | "auto" | "file"; path
 }
 
 export function buildRenderConfigFromFlags(flags: SharedRenderFlags): RenderConfig {
+  const profile = flags.profile !== undefined ? resolveLaunchProfile(flags.profile) : undefined;
+  const effectiveFlags: SharedRenderFlags = profile
+    ? {
+        ...profile,
+        ...Object.fromEntries(Object.entries(flags).filter(([, v]) => v !== undefined)),
+      }
+    : flags;
+
   let style: RenderStyle = "studio";
-  if (flags.style !== undefined) {
-    const parsedStyle = RenderStyleSchema.safeParse(flags.style);
+  if (effectiveFlags.style !== undefined) {
+    const parsedStyle = RenderStyleSchema.safeParse(effectiveFlags.style);
     if (!parsedStyle.success) {
-      throw new CliArgError(`Invalid --style "${flags.style}". Expected "studio" or "launch".`);
+      throw new CliArgError(
+        `Invalid --style "${effectiveFlags.style}". Expected "studio" or "launch".`,
+      );
     }
     style = parsedStyle.data;
   }
   const isLaunch = style === "launch";
 
   const raw: Record<string, unknown> = { style };
-  if (flags.preset !== undefined) raw.preset = flags.preset;
+  if (effectiveFlags.preset !== undefined) raw.preset = effectiveFlags.preset;
 
-  if (flags.pacing !== undefined) {
-    raw.pacing = flags.pacing;
+  if (effectiveFlags.pacing !== undefined) {
+    raw.pacing = effectiveFlags.pacing;
   } else if (isLaunch) {
     raw.pacing = "launch";
   }
 
-  if (flags.theme !== undefined) {
-    raw.theme = flags.theme;
+  if (effectiveFlags.theme !== undefined) {
+    raw.theme = effectiveFlags.theme;
   } else if (isLaunch) {
     raw.theme = "apple-clean";
   }
 
-  if (flags.windowFrame !== undefined) {
-    raw.windowFrame = flags.windowFrame;
+  if (effectiveFlags.windowFrame !== undefined) {
+    raw.windowFrame = effectiveFlags.windowFrame;
   } else if (isLaunch) {
-    raw.windowFrame = flags.preset === "9:16" ? "iphone-dark" : "macos-light";
+    raw.windowFrame = effectiveFlags.preset === "9:16" ? "iphone-dark" : "macos-light";
   }
 
-  if (flags.audio !== undefined) raw.audio = flags.audio;
-  if (flags.ttsProvider !== undefined) raw.ttsProvider = flags.ttsProvider;
-  if (flags.captions !== undefined) raw.captions = flags.captions;
-  if (flags.keystrokes !== undefined) raw.keystrokes = flags.keystrokes;
-  if (flags.windowUrl !== undefined) raw.windowUrl = flags.windowUrl;
+  if (effectiveFlags.audio !== undefined) raw.audio = effectiveFlags.audio;
+  if (effectiveFlags.ttsProvider !== undefined) raw.ttsProvider = effectiveFlags.ttsProvider;
+  if (effectiveFlags.captions !== undefined) raw.captions = effectiveFlags.captions;
+  if (effectiveFlags.keystrokes !== undefined) raw.keystrokes = effectiveFlags.keystrokes;
+  if (effectiveFlags.windowUrl !== undefined) raw.windowUrl = effectiveFlags.windowUrl;
 
-  if (flags.camera3d !== undefined || isLaunch) {
+  if (effectiveFlags.camera3d !== undefined || isLaunch) {
     raw.camera3d = {
       ...DEFAULT_CAMERA_3D_CONFIG,
-      enabled: flags.camera3d ?? isLaunch,
+      enabled: effectiveFlags.camera3d ?? isLaunch,
     };
   }
 
-  if (flags.spotlight !== undefined || isLaunch) {
+  if (effectiveFlags.spotlight !== undefined || isLaunch) {
     raw.spotlight = {
       ...DEFAULT_SPOTLIGHT_CONFIG,
-      enabled: flags.spotlight ?? isLaunch,
+      enabled: effectiveFlags.spotlight ?? isLaunch,
     };
   }
 
   if (
-    flags.brand !== undefined ||
-    flags.brandBadge !== undefined ||
-    flags.brandPosition !== undefined
+    effectiveFlags.brand !== undefined ||
+    effectiveFlags.brandBadge !== undefined ||
+    effectiveFlags.brandPosition !== undefined
   ) {
     raw.brand = {
       ...DEFAULT_BRAND_CONFIG,
-      ...(flags.brand !== undefined ? { name: flags.brand } : {}),
-      ...(flags.brandBadge !== undefined ? { badge: flags.brandBadge } : {}),
-      ...(flags.brandPosition !== undefined ? { position: flags.brandPosition } : {}),
+      ...(effectiveFlags.brand !== undefined ? { name: effectiveFlags.brand } : {}),
+      ...(effectiveFlags.brandBadge !== undefined ? { badge: effectiveFlags.brandBadge } : {}),
+      ...(effectiveFlags.brandPosition !== undefined
+        ? { position: effectiveFlags.brandPosition }
+        : {}),
     };
   }
 
-  if (flags.bgm !== undefined || flags.bgmVolume !== undefined) {
-    const parsedBgm = flags.bgm !== undefined ? parseBgmFlag(flags.bgm) : { mode: "off" as const };
+  if (effectiveFlags.bgm !== undefined || effectiveFlags.bgmVolume !== undefined) {
+    const parsedBgm =
+      effectiveFlags.bgm !== undefined
+        ? parseBgmFlag(effectiveFlags.bgm)
+        : { mode: "off" as const };
     let volume = DEFAULT_BGM_CONFIG.volume;
-    if (flags.bgmVolume !== undefined) {
-      volume = Number(flags.bgmVolume);
+    if (effectiveFlags.bgmVolume !== undefined) {
+      volume = Number(effectiveFlags.bgmVolume);
       if (!Number.isFinite(volume)) {
-        throw new CliArgError(`Invalid --bgm-volume "${flags.bgmVolume}". Expected a number 0..1.`);
+        throw new CliArgError(
+          `Invalid --bgm-volume "${effectiveFlags.bgmVolume}". Expected a number 0..1.`,
+        );
       }
     }
     raw.bgm = {
@@ -207,7 +226,11 @@ export function createProgram(hooks?: {
   program
     .argument("[url]", "Target localhost web app URL (e.g. http://localhost:3000)")
     .option("--plan <path>", "Use an existing rolltape.plan.json instead of auto-planning")
-    .option("--preset <preset>", "Output preset: 16:9 | 1:1 | 9:16 | gif", "16:9")
+    .option(
+      "--profile <name>",
+      "Curated preset profile: product-hunt | x-launch | readme-gif | mobile-reel",
+    )
+    .option("--preset <preset>", "Output preset: 16:9 | 1:1 | 9:16 | gif")
     .option("--style <style>", "Production style: studio | launch")
     .option("--pacing <pacing>", "Motion & storyboard pacing: demo | launch")
     .option(
@@ -413,7 +436,11 @@ export function createProgram(hooks?: {
     .command("render")
     .description("Composite a recorded session into a Screen Studio MP4 or README GIF")
     .requiredOption("--session <dir>", "Recorded session directory containing raw.mp4 & telemetry.json")
-    .option("--preset <preset>", "Output preset: 16:9 | 1:1 | 9:16 | gif", "16:9")
+    .option(
+      "--profile <name>",
+      "Curated preset profile: product-hunt | x-launch | readme-gif | mobile-reel",
+    )
+    .option("--preset <preset>", "Output preset: 16:9 | 1:1 | 9:16 | gif")
     .option("--style <style>", "Production style: studio | launch")
     .option("--pacing <pacing>", "Motion pacing: demo | launch")
     .option("--theme <theme>", "Studio backdrop theme")
@@ -538,6 +565,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 export * from "./exit-codes.js";
 export * from "./doctor.js";
 export * from "./orchestrator.js";
+export * from "./profiles.js";
 
 const isDirectExecution =
   process.argv[1] !== undefined &&
