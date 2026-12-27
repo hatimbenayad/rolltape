@@ -3,7 +3,13 @@ import {
   SCHEMA_VERSION,
   parsePlan,
 } from "../schema/index.js";
-import type { PlanScene, PlanStep, RollTapePlan } from "../schema/index.js";
+import type {
+  PlanScene,
+  PlanStep,
+  RenderPacing,
+  RenderStyle,
+  RollTapePlan,
+} from "../schema/index.js";
 import type {
   DiscoveredElement,
   DiscoveryResult,
@@ -143,11 +149,39 @@ function buildIntroCaption(discovery: DiscoveryResult): string {
   return `Meet ${name}`;
 }
 
+export function extractAppName(discovery: DiscoveryResult): string {
+  const raw = discovery.projectContext?.name || discovery.title || "Your App";
+  const split = raw.split(/\s+[—–|\-:]\s+/)[0]?.trim();
+  if (split && split.length >= 2 && split.length <= 32) {
+    return split;
+  }
+  return raw.slice(0, 32).trim() || "Your App";
+}
+
+function extractShortTagline(discovery: DiscoveryResult): string | undefined {
+  const raw =
+    discovery.description ||
+    discovery.projectContext?.description ||
+    discovery.projectContext?.readmeSummary ||
+    discovery.headings[0];
+  if (!raw) return undefined;
+  return raw.length > 84 ? `${raw.slice(0, 81).trimEnd()}...` : raw;
+}
+
+export interface BuildPlanOptions {
+  maxScenes?: number;
+  goal?: string;
+  style?: RenderStyle;
+  pacing?: RenderPacing;
+}
+
 export function buildDeterministicPlan(
   discovery: DiscoveryResult,
-  options: { maxScenes?: number; goal?: string } = {},
+  options: BuildPlanOptions = {},
 ): RollTapePlan {
-  const maxScenes = Math.max(1, Math.min(6, options.maxScenes ?? 4));
+  const style: RenderStyle = options.style ?? "studio";
+  const isLaunch = style === "launch";
+  const maxRecordingScenes = Math.max(1, Math.min(6, options.maxScenes ?? (isLaunch ? 3 : 4)));
   const safeElements = discovery.elements
     .filter((el) => !el.isDestructive && el.salience > 0)
     .sort((a, b) => b.salience - a.salience || a.selector.localeCompare(b.selector));
@@ -161,7 +195,7 @@ export function buildDeterministicPlan(
     return found;
   };
 
-  const scenes: PlanScene[] = [];
+  const recordingScenes: PlanScene[] = [];
 
   // Scene 1: Establishing overview
   const introSteps: PlanStep[] = [{ action: "wait", ms: 750 }];
@@ -175,12 +209,17 @@ export function buildDeterministicPlan(
     });
   }
 
-  scenes.push({
+  const appName = extractAppName(discovery);
+  const tagline = extractShortTagline(discovery);
+
+  recordingScenes.push({
     id: "scene-1-overview",
     kind: "recording",
     layout: "center",
-    transition: "none",
+    transition: isLaunch ? "blur-zoom" : "none",
     title: "Overview",
+    headline: isLaunch ? `Meet ${appName}` : undefined,
+    accentWord: isLaunch ? appName : undefined,
     caption: buildIntroCaption(discovery),
     narration: buildIntroCaption(discovery),
     camera: { defaultZoom: 1.0, focusZoom: 1.45 },
@@ -188,7 +227,7 @@ export function buildDeterministicPlan(
   });
 
   // Scene 2: Primary interaction (input or top CTA)
-  if (scenes.length < maxScenes) {
+  if (recordingScenes.length < maxRecordingScenes) {
     const primaryInput = pickNext((el) => el.category === "input" && el.inViewport);
     const primaryCta = pickNext((el) => el.category === "cta" || el.category === "tab");
 
@@ -239,12 +278,14 @@ export function buildDeterministicPlan(
     }
 
     if (interactSteps.length > 0) {
-      scenes.push({
+      recordingScenes.push({
         id: "scene-2-workflow",
         kind: "recording",
-        layout: "center",
+        layout: isLaunch ? "headline-top" : "center",
         transition: "none",
         title: interactTitle,
+        headline: isLaunch ? `Instant ${interactTitle}` : undefined,
+        accentWord: isLaunch ? interactTitle : undefined,
         caption: interactCaption,
         narration: interactCaption,
         camera: { defaultZoom: 1.0, focusZoom: 1.65 },
@@ -255,7 +296,7 @@ export function buildDeterministicPlan(
 
   // Scene 3: Explore secondary view / tab / toggle / scroll
   let didScroll = false;
-  if (scenes.length < maxScenes) {
+  if (recordingScenes.length < maxRecordingScenes) {
     const secondary = pickNext(
       (el) => el.category === "tab" || el.category === "nav" || el.category === "toggle" || el.category === "cta",
     );
@@ -288,12 +329,14 @@ export function buildDeterministicPlan(
     }
 
     if (exploreSteps.length > 0) {
-      scenes.push({
+      recordingScenes.push({
         id: "scene-3-explore",
         kind: "recording",
-        layout: "center",
+        layout: isLaunch ? "split-left" : "center",
         transition: "none",
         title: exploreTitle,
+        headline: isLaunch ? `Live ${exploreTitle}` : undefined,
+        accentWord: isLaunch ? exploreTitle : undefined,
         caption: exploreCaption,
         narration: exploreCaption,
         camera: { defaultZoom: 1.0, focusZoom: 1.55 },
@@ -302,8 +345,8 @@ export function buildDeterministicPlan(
     }
   }
 
-  // Scene 4: Outro settle
-  if (scenes.length < maxScenes && (didScroll || scenes.length >= 2)) {
+  // Studio-style outro settle (launch style uses kinetic CTA outro card instead)
+  if (!isLaunch && recordingScenes.length < maxRecordingScenes && (didScroll || recordingScenes.length >= 2)) {
     const outroSteps: PlanStep[] = [];
     if (didScroll) {
       outroSteps.push({
@@ -317,7 +360,7 @@ export function buildDeterministicPlan(
     outroSteps.push({ action: "wait", ms: 750 });
 
     const appTitle = discovery.title || discovery.projectContext?.name || "your workspace";
-    scenes.push({
+    recordingScenes.push({
       id: "scene-4-outro",
       kind: "recording",
       layout: "center",
@@ -329,6 +372,41 @@ export function buildDeterministicPlan(
       steps: outroSteps,
     });
   }
+
+  const scenes: PlanScene[] = isLaunch
+    ? [
+        {
+          id: "scene-0-hook",
+          kind: "title",
+          layout: "center",
+          transition: "none",
+          title: `Introducing ${appName}`,
+          headline: `Introducing ${appName}`,
+          accentWord: appName,
+          subtitle: tagline,
+          titleAnimation: "caret-type",
+          durationMs: 1800,
+          camera: { defaultZoom: 1.0, focusZoom: 1.0 },
+          steps: [],
+        },
+        ...recordingScenes,
+        {
+          id: "scene-outro-cta",
+          kind: "outro",
+          layout: "center",
+          transition: "fade",
+          title: `Try ${appName}`,
+          headline: `Built for speed with ${appName}`,
+          accentWord: appName,
+          subtitle: tagline,
+          ctaLabel: `Launch ${appName}`,
+          titleAnimation: "blur-reveal",
+          durationMs: 2000,
+          camera: { defaultZoom: 1.0, focusZoom: 1.0 },
+          steps: [],
+        },
+      ]
+    : recordingScenes;
 
   return parsePlan({
     version: SCHEMA_VERSION,

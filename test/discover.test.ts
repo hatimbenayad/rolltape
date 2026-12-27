@@ -220,3 +220,69 @@ describe("U03 Playwright live localhost discovery & planner integration", () => 
     await expect(discoverApp({ url: "ftp://invalid.example" })).rejects.toThrow(DiscoveryError);
   });
 });
+
+describe("U16 Launch storyboarder (auto-hook, layouts & CTA outro)", () => {
+  it("wraps discovered recording scenes with hook title, varied layouts, and CTA outro in launch style", () => {
+    const discovery: DiscoveryResult = {
+      url: "http://localhost:3000",
+      title: "PulseBoard — Release Workspace",
+      description: "Ship 60fps product demos straight from localhost.",
+      headings: ["Release Sprint"],
+      elements: [
+        scoreElement({
+          selector: '[data-testid="new-task-btn"]',
+          tag: "button",
+          role: "button",
+          label: "New Task",
+          boundingBox: { x: 800, y: 260, width: 120, height: 42 },
+          inViewport: true,
+          hasTestId: true,
+          hasId: false,
+          isPrimaryStyled: true,
+          inNav: false,
+        }),
+        scoreElement({
+          selector: '[data-testid="tab-analytics"]',
+          tag: "button",
+          role: "tab",
+          label: "Analytics",
+          boundingBox: { x: 460, y: 40, width: 100, height: 34 },
+          inViewport: true,
+          hasTestId: true,
+          hasId: false,
+          isPrimaryStyled: false,
+          inNav: true,
+        }),
+      ],
+      pageHeight: 900,
+      viewportWidth: 1440,
+      viewportHeight: 900,
+    };
+
+    const launchPlan = buildDeterministicPlan(discovery, { style: "launch" });
+    expect(safeParsePlan(launchPlan).success).toBe(true);
+    expect(launchPlan.scenes[0]).toMatchObject({
+      kind: "title",
+      headline: "Introducing PulseBoard",
+      accentWord: "PulseBoard",
+      titleAnimation: "caret-type",
+      steps: [],
+    });
+    expect(launchPlan.scenes[launchPlan.scenes.length - 1]).toMatchObject({
+      kind: "outro",
+      ctaLabel: "Launch PulseBoard",
+      titleAnimation: "blur-reveal",
+      steps: [],
+    });
+
+    const layouts = launchPlan.scenes
+      .filter((s) => s.kind === "recording")
+      .map((s) => s.layout);
+    expect(layouts).toContain("headline-top");
+    expect(layouts).toContain("split-left");
+
+    // Studio default remains recording-only
+    const studioPlan = buildDeterministicPlan(discovery, { style: "studio" });
+    expect(studioPlan.scenes.every((s) => s.kind === "recording")).toBe(true);
+  });
+});

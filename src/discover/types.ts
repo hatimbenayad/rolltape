@@ -1,4 +1,10 @@
-import type { BoundingBox, RollTapePlan, Viewport } from "../schema/index.js";
+import type {
+  BoundingBox,
+  RenderPacing,
+  RenderStyle,
+  RollTapePlan,
+  Viewport,
+} from "../schema/index.js";
 
 export type ElementCategory =
   | "cta"
@@ -60,6 +66,8 @@ export type LlmTransport = (prompt: string) => Promise<string>;
 
 export interface PlanOptions extends DiscoverOptions {
   maxScenes?: number;
+  style?: RenderStyle;
+  pacing?: RenderPacing;
   useAi?: boolean;
   goal?: string;
   llmTransport?: LlmTransport;

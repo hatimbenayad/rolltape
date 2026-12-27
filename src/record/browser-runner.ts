@@ -183,6 +183,7 @@ export async function recordFlow(options: RecordOptions): Promise<RecordResult> 
               label: step.label,
               targetBox: box,
               zoomHint: step.zoom,
+              spotlight: step.spotlight,
             });
             await page.waitForTimeout(step.durationMs);
             break;
@@ -207,6 +208,7 @@ export async function recordFlow(options: RecordOptions): Promise<RecordResult> 
               label: step.label,
               targetBox: box,
               zoomHint: step.zoom ?? sceneFocusZoom,
+              spotlight: step.spotlight,
             });
             if (step.settleMs > 0) {
               await page.waitForTimeout(step.settleMs);
@@ -227,6 +229,7 @@ export async function recordFlow(options: RecordOptions): Promise<RecordResult> 
               selector: step.selector,
               targetBox: box,
               zoomHint: step.zoom ?? sceneFocusZoom,
+              spotlight: step.spotlight,
             });
             collector!.pushEvent({ type: "pointer", tMs: nowMs(), x: centerX, y: centerY });
 
@@ -333,16 +336,27 @@ export async function recordFlow(options: RecordOptions): Promise<RecordResult> 
     for (const scene of plan.scenes) {
       collector.beginScene({
         id: scene.id,
+        kind: scene.kind,
+        layout: scene.layout,
+        transition: scene.transition,
         title: scene.title,
+        headline: scene.headline,
+        accentWord: scene.accentWord,
+        subtitle: scene.subtitle,
+        ctaLabel: scene.ctaLabel,
+        titleAnimation: scene.titleAnimation,
+        durationMs: scene.durationMs,
         caption: scene.caption,
         narration: scene.narration,
         startMs: nowMs(),
       });
 
-      for (let i = 0; i < scene.steps.length; i += 1) {
-        const step = scene.steps[i];
-        if (!step) continue;
-        await executeStep(scene.id, i, step, scene.camera.focusZoom);
+      if (scene.kind === "recording") {
+        for (let i = 0; i < scene.steps.length; i += 1) {
+          const step = scene.steps[i];
+          if (!step) continue;
+          await executeStep(scene.id, i, step, scene.camera.focusZoom);
+        }
       }
 
       collector.endScene(scene.id, nowMs());
