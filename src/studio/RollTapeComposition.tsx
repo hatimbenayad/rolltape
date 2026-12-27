@@ -1,7 +1,9 @@
 import type React from "react";
 import { AbsoluteFill, Audio, OffthreadVideo, useCurrentFrame } from "remotion";
 import { AnimatedBackdrop } from "./components/AnimatedBackdrop.js";
+import { BrandWatermark } from "./components/BrandWatermark.js";
 import { CaptionBar } from "./components/CaptionBar.js";
+import { FocusSpotlight } from "./components/FocusSpotlight.js";
 import { KeystrokeHud } from "./components/KeystrokeHud.js";
 import { KineticTitleScene } from "./components/KineticTitleScene.js";
 import { SyntheticCursor } from "./components/SyntheticCursor.js";
@@ -35,7 +37,7 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
     hasCaptions: hasAnyCaption,
   });
 
-  const { camera, camera3d, cursor, keystrokeHud, caption, scene } = motion;
+  const { camera, camera3d, spotlight, cursor, keystrokeHud, caption, scene } = motion;
   const isInterstitial = scene.kind === "title" || scene.kind === "outro";
 
   return (
@@ -98,6 +100,13 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
                   }}
                 />
 
+                <FocusSpotlight
+                  spotlight={spotlight}
+                  width={layout.contentWidth}
+                  height={layout.contentHeight}
+                  accentColor={theme.accentColor}
+                />
+
                 <SyntheticCursor
                   cursor={cursor}
                   cameraScale={camera.scale}
@@ -121,6 +130,12 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
           />
         </>
       )}
+
+      <BrandWatermark
+        brand={config.brand}
+        theme={theme}
+        canvasWidth={layout.canvasWidth}
+      />
     </AbsoluteFill>
   );
 };

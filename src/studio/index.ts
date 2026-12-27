@@ -12,5 +12,7 @@ export {
   getIphoneBezelMetrics,
   isIphoneFrameStyle,
 } from "./components/WindowFrame.js";
+export { buildSpotlightCutoutPath } from "./components/FocusSpotlight.js";
+export { getBrandPositionStyle } from "./components/BrandWatermark.js";
 export * from "./gif-encoder.js";
 export * from "./renderer.js";
