@@ -32,6 +32,8 @@ export interface SharedRenderFlags {
   windowFrame?: string;
   audio?: string;
   ttsProvider?: string;
+  voice?: string;
+  voiceSpeed?: string;
   captions?: boolean;
   keystrokes?: boolean;
   windowUrl?: string;
@@ -121,8 +123,30 @@ export function buildRenderConfigFromFlags(flags: SharedRenderFlags): RenderConf
     raw.windowFrame = effectiveFlags.preset === "9:16" ? "iphone-dark" : "macos-light";
   }
 
-  if (effectiveFlags.audio !== undefined) raw.audio = effectiveFlags.audio;
-  if (effectiveFlags.ttsProvider !== undefined) raw.ttsProvider = effectiveFlags.ttsProvider;
+  if (flags.audio !== undefined) {
+    raw.audio = flags.audio;
+  } else if (effectiveFlags.voice !== undefined) {
+    raw.audio = "tts";
+  } else if (effectiveFlags.audio !== undefined) {
+    raw.audio = effectiveFlags.audio;
+  }
+  if (flags.ttsProvider !== undefined) {
+    raw.ttsProvider = flags.ttsProvider;
+  } else if (effectiveFlags.voice !== undefined) {
+    raw.ttsProvider = "kokoro";
+  } else if (effectiveFlags.ttsProvider !== undefined) {
+    raw.ttsProvider = effectiveFlags.ttsProvider;
+  }
+  if (effectiveFlags.voice !== undefined) raw.voice = effectiveFlags.voice;
+  if (effectiveFlags.voiceSpeed !== undefined) {
+    const speed = Number(effectiveFlags.voiceSpeed);
+    if (!Number.isFinite(speed)) {
+      throw new CliArgError(
+        `Invalid --voice-speed "${effectiveFlags.voiceSpeed}". Expected a number 0.6..1.6.`,
+      );
+    }
+    raw.voiceSpeed = speed;
+  }
   if (effectiveFlags.captions !== undefined) raw.captions = effectiveFlags.captions;
   if (effectiveFlags.keystrokes !== undefined) raw.keystrokes = effectiveFlags.keystrokes;
   if (effectiveFlags.windowUrl !== undefined) raw.windowUrl = effectiveFlags.windowUrl;
@@ -242,8 +266,10 @@ export function createProgram(hooks?: {
       "--window-frame <style>",
       "Window chrome style: macos-dark | macos-light | minimal | none | iphone-dark | iphone-light",
     )
-    .option("--audio <mode>", "Audio mode: sfx | off | tts", "sfx")
-    .option("--tts-provider <provider>", "Optional TTS provider: silent | kokoro | edge-tts", "silent")
+    .option("--audio <mode>", "Audio mode: sfx | off | tts")
+    .option("--tts-provider <provider>", "Optional TTS provider: silent | kokoro | edge-tts")
+    .option("--voice <id>", "Local Kokoro/Edge TTS voice ID (auto-enables --audio tts --tts-provider kokoro)")
+    .option("--voice-speed <number>", "Voiceover speaking speed multiplier (0.6..1.6, default 1.05)")
     .option("--bgm <modeOrPath>", "Background music: off | auto | <path-to-audio>")
     .option("--bgm-volume <number>", "BGM volume gain (0..1)")
     .option("--brand <name>", "Optional corner brand watermark name")
@@ -446,8 +472,10 @@ export function createProgram(hooks?: {
     .option("--pacing <pacing>", "Motion pacing: demo | launch")
     .option("--theme <theme>", "Studio backdrop theme")
     .option("--window-frame <style>", "Window chrome style")
-    .option("--audio <mode>", "Audio mode: sfx | off | tts", "sfx")
-    .option("--tts-provider <provider>", "Optional TTS provider: silent | kokoro | edge-tts", "silent")
+    .option("--audio <mode>", "Audio mode: sfx | off | tts")
+    .option("--tts-provider <provider>", "Optional TTS provider: silent | kokoro | edge-tts")
+    .option("--voice <id>", "Local Kokoro/Edge TTS voice ID (auto-enables --audio tts --tts-provider kokoro)")
+    .option("--voice-speed <number>", "Voiceover speaking speed multiplier (0.6..1.6, default 1.05)")
     .option("--bgm <modeOrPath>", "Background music: off | auto | <path-to-audio>")
     .option("--bgm-volume <number>", "BGM volume gain (0..1)")
     .option("--brand <name>", "Optional corner brand watermark name")

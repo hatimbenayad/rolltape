@@ -137,7 +137,7 @@ export async function runRenderCommand(
 
   const render = await renderStudioVideo({
     rawVideoPath,
-    telemetry,
+    telemetry: audio.adjustedTelemetry ?? telemetry,
     audioPath: audio.audioPath,
     outputPath,
     config,
@@ -296,7 +296,7 @@ export async function runFullPipeline(
   options.onStage?.("render", `Compositing ${config.preset} (${config.theme})`);
   const rendered = await renderStudioVideo({
     rawVideoPath: recorded.rawVideoPath,
-    telemetry: recorded.telemetry,
+    telemetry: audio.adjustedTelemetry ?? recorded.telemetry,
     audioPath: audio.audioPath,
     outputPath,
     config,
