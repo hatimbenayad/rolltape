@@ -43,6 +43,18 @@ export interface Camera3DFrameState {
   sheenPos: number;
 }
 
+export interface SpotlightFrameState {
+  active: boolean;
+  opacity: number;
+  normBox: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  borderRadiusPx: number;
+}
+
 export interface KeystrokeHudState {
   visible: boolean;
   label: string;
