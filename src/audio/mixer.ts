@@ -307,6 +307,31 @@ export async function buildStudioAudioTrack(
       });
       titlePops += 1;
     }
+
+    for (const impulse of timeline.interactionImpulses) {
+      const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
+      if (impulse.kind === "stat-pop") {
+        mixMonoIntoStereo({
+          left: sfxLeft,
+          right: sfxRight,
+          clip: titlePopClip,
+          startSample,
+          pan: 0,
+          gain: 0.95,
+        });
+        titlePops += 1;
+      } else {
+        mixMonoIntoStereo({
+          left: sfxLeft,
+          right: sfxRight,
+          clip: clickClip,
+          startSample,
+          pan: 0,
+          gain: 1.05,
+        });
+        clicks += 1;
+      }
+    }
   }
 
   // Stage 2: Place synthesized voiceover clips on the exact stitched timeline

@@ -260,6 +260,80 @@ export function computeWindowLayout(params: {
     };
   }
 
+  if (resolvedMode === "macro-card") {
+    const headerTop = Math.round(canvasHeight * 0.048);
+    const headerHeight = Math.round(canvasHeight * 0.145);
+    const copyRect: CopyRect = {
+      x: padX,
+      y: headerTop,
+      width: canvasWidth - padX * 2,
+      height: headerHeight,
+      align: "center",
+    };
+
+    const windowTopStart = headerTop + headerHeight + Math.round(canvasHeight * 0.02);
+    const padBottom = Math.round(canvasHeight * 0.055);
+    const availW = Math.round(canvasWidth * 0.8);
+    const availH = Math.max(180, canvasHeight - windowTopStart - padBottom);
+    const { contentWidth, contentHeight } = fitViewportInBox(
+      availW,
+      availH,
+      params.viewportWidth,
+      params.viewportHeight,
+    );
+
+    return {
+      canvasWidth,
+      canvasHeight,
+      layoutMode: "macro-card",
+      titlebarHeight: 0,
+      windowWidth: contentWidth,
+      windowHeight: contentHeight,
+      contentWidth,
+      contentHeight,
+      offsetX: Math.round((canvasWidth - contentWidth) / 2),
+      offsetY:
+        windowTopStart +
+        Math.round(Math.max(0, canvasHeight - windowTopStart - padBottom - contentHeight) / 2),
+      copyRect,
+    };
+  }
+
+  if (resolvedMode === "tilted-bleed") {
+    const copyRect: CopyRect = {
+      x: Math.round(canvasWidth * 0.055),
+      y: Math.round(canvasHeight * 0.055),
+      width: Math.round(canvasWidth * 0.56),
+      height: Math.round(canvasHeight * 0.16),
+      align: "left",
+    };
+
+    const availW = Math.round(canvasWidth * 0.94);
+    const availH = Math.round(canvasHeight * 0.86);
+    const { contentWidth, contentHeight } = fitViewportInBox(
+      availW,
+      availH,
+      params.viewportWidth,
+      params.viewportHeight,
+    );
+    const windowWidth = contentWidth;
+    const windowHeight = contentHeight + titlebarHeight;
+
+    return {
+      canvasWidth,
+      canvasHeight,
+      layoutMode: "tilted-bleed",
+      titlebarHeight,
+      windowWidth,
+      windowHeight,
+      contentWidth,
+      contentHeight,
+      offsetX: Math.round(canvasWidth * 0.14),
+      offsetY: Math.round(canvasHeight * 0.21),
+      copyRect,
+    };
+  }
+
   // Default "center" layout
   const centerPadX = Math.round(canvasWidth * params.paddingRatio);
   const centerPadTop = Math.round(canvasHeight * params.paddingRatio);

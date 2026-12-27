@@ -4,10 +4,13 @@ import type { TransitionFrameState } from "../motion/index.js";
 import { AnimatedBackdrop } from "./components/AnimatedBackdrop.js";
 import { BrandWatermark } from "./components/BrandWatermark.js";
 import { CaptionBar } from "./components/CaptionBar.js";
+import { FloatingOverlays } from "./components/FloatingOverlays.js";
 import { FocusSpotlight } from "./components/FocusSpotlight.js";
+import { InteractiveHeroScene } from "./components/InteractiveHeroScene.js";
 import { KeystrokeHud } from "./components/KeystrokeHud.js";
 import { KineticTitleScene } from "./components/KineticTitleScene.js";
 import { SceneCopyOverlay } from "./components/SceneCopyOverlay.js";
+import { StatCountScene } from "./components/StatCountScene.js";
 import { SyntheticCursor } from "./components/SyntheticCursor.js";
 import { WindowFrame } from "./components/WindowFrame.js";
 import { computeWindowLayout } from "./presets.js";
@@ -53,7 +56,12 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
   const theme = getThemePalette(config.theme);
 
   const { camera, camera3d, spotlight, transition, cursor, keystrokeHud, caption, scene } = motion;
-  const isInterstitial = scene.kind === "title" || scene.kind === "outro";
+  const isTitleOrOutro = scene.kind === "title" || scene.kind === "outro";
+  const isStat = scene.kind === "stat";
+  const isInteractiveHero = scene.kind === "toggle-hero" || scene.kind === "cta-click";
+  const isInterstitial = isTitleOrOutro || isStat || isInteractiveHero;
+  const effectiveWindowFrame =
+    scene.layout === "macro-card" ? "minimal" : config.windowFrame;
 
   const hasAnyCaption =
     config.captions &&
@@ -105,7 +113,11 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
       {audioUrl ? <Audio src={audioUrl} /> : null}
 
       <AbsoluteFill style={stageTransitionStyle}>
-        {isInterstitial ? (
+        {isStat ? (
+          <StatCountScene scene={scene} theme={theme} canvasWidth={layout.canvasWidth} />
+        ) : isInteractiveHero ? (
+          <InteractiveHeroScene scene={scene} theme={theme} canvasWidth={layout.canvasWidth} />
+        ) : isInterstitial ? (
           <KineticTitleScene
             scene={scene}
             theme={theme}
@@ -133,11 +145,11 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
               }}
             >
               <WindowFrame
-                style={config.windowFrame}
+                style={effectiveWindowFrame}
                 width={layout.windowWidth}
                 height={layout.windowHeight}
                 titlebarHeight={layout.titlebarHeight}
-                borderRadiusPx={config.borderRadiusPx}
+                borderRadiusPx={scene.layout === "macro-card" ? Math.max(22, config.borderRadiusPx) : config.borderRadiusPx}
                 urlDisplay={windowUrlDisplay}
                 glowColor={theme.glowCss}
                 camera3d={camera3d}
@@ -205,6 +217,16 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
             ) : null}
           </>
         )}
+
+        <FloatingOverlays
+          overlays={scene.overlays}
+          elapsedMs={scene.elapsedMs}
+          sceneProgress={scene.progress}
+          frame={safeFrameIndex}
+          fps={timeline.fps}
+          theme={theme}
+          canvasWidth={layout.canvasWidth}
+        />
       </AbsoluteFill>
 
       <BrandWatermark
