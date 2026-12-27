@@ -9,6 +9,7 @@ import type {
   RenderPacing,
   RenderStyle,
   RollTapePlan,
+  SceneOverlay,
   SceneTransition,
 } from "../schema/index.js";
 import type {
@@ -19,6 +20,11 @@ import type {
 
 const DESTRUCTIVE_PATTERN =
   /\b(delete|remove|destroy|drop|purge|wipe|reset|revoke|logout|log out|sign out|cancel subscription|close account|deactivate)\b/i;
+
+const COOKIE_CONSENT_PATTERN =
+  /\b(opt out|privacy settings|cookie settings|cookie preferences|manage cookies|accept all|accept cookies|reject all|decline cookies|cookie policy)\b/i;
+
+const COOKIE_EXACT_LABELS = new Set(["accept", "decline", "reject", "got it", "i agree"]);
 
 const POSITIVE_CTA_PATTERN =
   /\b(new|create|add|start|try|run|launch|explore|demo|search|filter|generate|build|open|compose|send|save|preview)\b/i;
@@ -40,6 +46,11 @@ export interface RawDomCandidate {
 
 export function isDestructiveLabel(label: string): boolean {
   return DESTRUCTIVE_PATTERN.test(label);
+}
+
+export function isCookieConsentLabel(label: string): boolean {
+  const normalized = label.trim().toLowerCase();
+  return COOKIE_EXACT_LABELS.has(normalized) || COOKIE_CONSENT_PATTERN.test(label);
 }
 
 export function classifyElement(candidate: RawDomCandidate): ElementCategory {
@@ -88,6 +99,7 @@ const CATEGORY_BASE_SCORE: Record<ElementCategory, number> = {
 export function scoreElement(candidate: RawDomCandidate): DiscoveredElement {
   const category = classifyElement(candidate);
   const destructive = isDestructiveLabel(candidate.label);
+  const cookieBanner = isCookieConsentLabel(candidate.label);
 
   let score = CATEGORY_BASE_SCORE[category];
   if (candidate.inViewport) score += 16;
@@ -97,6 +109,7 @@ export function scoreElement(candidate: RawDomCandidate): DiscoveredElement {
   if (POSITIVE_CTA_PATTERN.test(candidate.label)) score += 10;
   if (candidate.label.length >= 2 && candidate.label.length <= 36) score += 5;
   if (destructive) score = Math.max(0, score - 80);
+  if (cookieBanner) score = Math.max(0, score - 75);
 
   const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
 
@@ -150,13 +163,46 @@ function buildIntroCaption(discovery: DiscoveryResult): string {
   return `Meet ${name}`;
 }
 
+function isLocalUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
 export function extractAppName(discovery: DiscoveryResult): string {
-  const raw = discovery.projectContext?.name || discovery.title || "Your App";
+  const preferTitle = !isLocalUrl(discovery.url);
+  const raw = preferTitle
+    ? discovery.title || discovery.projectContext?.name || "Your App"
+    : discovery.projectContext?.name || discovery.title || "Your App";
   const split = raw.split(/\s+[—–|\-:]\s+/)[0]?.trim();
   if (split && split.length >= 2 && split.length <= 32) {
     return split;
   }
   return raw.slice(0, 32).trim() || "Your App";
+}
+
+function extractLaunchFeatureLabels(
+  discovery: DiscoveryResult,
+  safeElements: readonly DiscoveredElement[],
+): string[] {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  const pushClean = (raw: string) => {
+    const cleaned = raw.replace(/\s+/g, " ").trim();
+    if (cleaned.length < 3 || cleaned.length > 26) return;
+    if (isCookieConsentLabel(cleaned) || isDestructiveLabel(cleaned)) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    labels.push(cleaned);
+  };
+
+  for (const h of discovery.headings) pushClean(h);
+  for (const el of safeElements) pushClean(el.label);
+  return labels.slice(0, 6);
 }
 
 function extractShortTagline(discovery: DiscoveryResult): string | undefined {
@@ -245,8 +291,10 @@ export function buildDeterministicPlan(
   const pace = getPacingProfile(effectivePacing);
   const maxRecordingScenes = Math.max(1, Math.min(6, options.maxScenes ?? (isLaunch ? 3 : 4)));
   const safeElements = discovery.elements
-    .filter((el) => !el.isDestructive && el.salience > 0)
+    .filter((el) => !el.isDestructive && !isCookieConsentLabel(el.label) && el.salience > 0)
     .sort((a, b) => b.salience - a.salience || a.selector.localeCompare(b.selector));
+
+  const featureLabels = extractLaunchFeatureLabels(discovery, safeElements);
 
   const usedSelectors = new Set<string>();
   const pickNext = (predicate: (el: DiscoveredElement) => boolean): DiscoveredElement | undefined => {
@@ -274,16 +322,44 @@ export function buildDeterministicPlan(
   const appName = extractAppName(discovery);
   const tagline = extractShortTagline(discovery);
 
+  const overviewOverlays: SceneOverlay[] | undefined = isLaunch
+    ? [
+        ...(featureLabels[0]
+          ? [
+              {
+                type: "badge" as const,
+                label: featureLabels[0],
+                xPct: 84,
+                yPct: 16,
+                rotateDeg: 6,
+                delayMs: 180,
+                accent: "primary" as const,
+              },
+            ]
+          : []),
+        {
+          type: "sparkle" as const,
+          label: "sparkle",
+          xPct: 11,
+          yPct: 82,
+          rotateDeg: 0,
+          delayMs: 260,
+          accent: "primary" as const,
+        },
+      ]
+    : undefined;
+
   recordingScenes.push({
     id: "scene-1-overview",
     kind: "recording",
-    layout: "center",
+    layout: isLaunch ? "tilted-bleed" : "center",
     transition: pace.transitions[0],
     title: "Overview",
     headline: isLaunch ? `Meet ${appName}` : undefined,
     accentWord: isLaunch ? appName : undefined,
     caption: buildIntroCaption(discovery),
     narration: buildIntroCaption(discovery),
+    overlays: overviewOverlays,
     camera: { defaultZoom: 1.0, focusZoom: isLaunch ? 1.65 : 1.45 },
     steps: introSteps,
   });
@@ -439,6 +515,65 @@ export function buildDeterministicPlan(
     });
   }
 
+  const hookOverlays: SceneOverlay[] = [
+    {
+      type: "sparkle",
+      label: "sparkle-1",
+      xPct: 20,
+      yPct: 30,
+      rotateDeg: 0,
+      delayMs: 120,
+      accent: "primary",
+    },
+    ...(featureLabels[0]
+      ? [
+          {
+            type: "pill" as const,
+            label: featureLabels[0],
+            xPct: 78,
+            yPct: 26,
+            rotateDeg: 5,
+            delayMs: 240,
+            accent: "primary" as const,
+          },
+        ]
+      : []),
+    ...(featureLabels[1]
+      ? [
+          {
+            type: "badge" as const,
+            label: featureLabels[1],
+            xPct: 24,
+            yPct: 74,
+            rotateDeg: -6,
+            delayMs: 360,
+            accent: "success" as const,
+          },
+        ]
+      : []),
+  ];
+
+  const outroOverlays: SceneOverlay[] = [
+    {
+      type: "sparkle",
+      label: "sparkle-outro",
+      xPct: 78,
+      yPct: 26,
+      rotateDeg: 0,
+      delayMs: 120,
+      accent: "primary",
+    },
+    {
+      type: "toggle",
+      label: `Ready for ${appName}`,
+      xPct: 23,
+      yPct: 78,
+      rotateDeg: -4,
+      delayMs: 220,
+      accent: "success",
+    },
+  ];
+
   const scenes: PlanScene[] = isLaunch
     ? [
         {
@@ -452,6 +587,7 @@ export function buildDeterministicPlan(
           subtitle: tagline,
           titleAnimation: "caret-type",
           durationMs: 1800,
+          overlays: hookOverlays,
           camera: { defaultZoom: 1.0, focusZoom: 1.0 },
           steps: [],
         },
@@ -468,6 +604,7 @@ export function buildDeterministicPlan(
           ctaLabel: `Launch ${appName}`,
           titleAnimation: "blur-reveal",
           durationMs: 2000,
+          overlays: outroOverlays,
           camera: { defaultZoom: 1.0, focusZoom: 1.0 },
           steps: [],
         },
