@@ -1,3 +1,5 @@
+import type { SceneTransition } from "../schema/index.js";
+
 export interface Point2D {
   x: number;
   y: number;
@@ -53,6 +55,22 @@ export interface SpotlightFrameState {
     height: number;
   };
   borderRadiusPx: number;
+}
+
+export interface TransitionFrameState {
+  active: boolean;
+  kind: SceneTransition;
+  offsetXRatio: number;
+  offsetYRatio: number;
+  blurPx: number;
+  scale: number;
+  opacity: number;
+}
+
+export interface TransitionImpulse {
+  tMs: number;
+  frame: number;
+  kind: Exclude<SceneTransition, "none">;
 }
 
 export interface KeystrokeHudState {
