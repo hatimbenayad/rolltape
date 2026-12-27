@@ -17,8 +17,8 @@ import type {
   RenderStyle,
   RollTapePlan,
 } from "../schema/index.js";
-import { renderStudioVideo } from "../studio/index.js";
-import type { RenderVideoResult } from "../studio/index.js";
+import { renderStudioStill, renderStudioVideo } from "../studio/index.js";
+import type { RenderStillResult, RenderVideoResult } from "../studio/index.js";
 import { CliArgError } from "./exit-codes.js";
 
 export interface PlanCommandOptions {
@@ -145,6 +145,49 @@ export async function runRenderCommand(
   });
 
   return { render, audio };
+}
+
+export interface InspectCommandOptions {
+  sessionDir: string;
+  outPath?: string;
+  timestampMs?: number;
+  sceneIndex?: number;
+  config?: Partial<RenderConfig>;
+}
+
+export async function runInspectCommand(
+  options: InspectCommandOptions,
+): Promise<RenderStillResult> {
+  const sessionDir = path.resolve(options.sessionDir);
+  const telemetryPath = path.join(sessionDir, "telemetry.json");
+  let rawTelemetry: unknown;
+  try {
+    rawTelemetry = JSON.parse(await readFile(telemetryPath, "utf8"));
+  } catch (err) {
+    throw new CliArgError(
+      `Could not read telemetry.json in "${sessionDir}": ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  const telemetry = parseTelemetry(rawTelemetry);
+  const config = parseRenderConfig(options.config);
+  const rawVideoPath = path.join(sessionDir, telemetry.capture.rawVideoFile);
+  const outputPath = path.resolve(options.outPath ?? path.join(sessionDir, "inspect-frame.png"));
+
+  let targetMs = options.timestampMs;
+  if (targetMs === undefined && options.sceneIndex !== undefined && telemetry.scenes.length > 0) {
+    const clampedIdx = Math.max(0, Math.min(options.sceneIndex, telemetry.scenes.length - 1));
+    const scene = telemetry.scenes[clampedIdx]!;
+    targetMs = Math.round((scene.startMs + scene.endMs) / 2);
+  }
+
+  return renderStudioStill({
+    rawVideoPath,
+    telemetry,
+    outputPath,
+    timestampMs: targetMs ?? 0,
+    config,
+  });
 }
 
 export interface FullPipelineOptions {
