@@ -3,6 +3,17 @@
 All notable changes to `rolltape` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] — 2026-12-27
+
+**Launch Video Engine (`--style launch`)** — 20 atomic PRs (`#53`–`#72`) transforming `rolltape` from a Screen Studio recorder into a full SaaS product launch trailer & vertical `9:16` reel generator.
+
+### Added
+- **Launch Schemas & Planning (`#53`, `#54`, `#55`, `#56`, `#57`):** Multi-kind scene schemas (`title`, `recording`, `outro`), editorial layouts (`center`, `split-left`, `split-right`, `headline-top`), directional transitions (`whip-left`, `whip-up`, `blur-zoom`, `fade`), kinetic title animations (`caret-type`, `blur-reveal`, `pop`), macro zoom up to `3.2x`, focus spotlight flags, and automatic Launch Mode hook/outro storyboarding with snappy `PACING_PROFILES`.
+- **3D Camera, Spotlight & Transition Physics (`#58`, `#59`, `#60`, `#61`):** Pure deterministic 3D perspective camera rig (`src/motion/camera3d.ts`), SVG spotlight timeline solver (`src/motion/spotlight-engine.ts`), directional whip-pan & blur-zoom physics (`src/motion/transitions.ts`), and unified multi-kind launch timeline orchestrator (`src/motion/timeline.ts`).
+- **Studio Launch Compositor (`#62`, `#63`, `#64`, `#65`, `#66`):** 3 bright launch themes (`apple-clean`, `pastel-aurora`, `violet-glow`) + seek-safe living backdrops (`AnimatedBackdrop.tsx`), kinetic typography interstitials (`KineticTitleScene.tsx`), 3D perspective `WindowFrame` with diagonal specular glass sheen + brushed-titanium `iphone-dark`/`iphone-light` frames with Dynamic Island, SVG `evenodd` focus spotlight + glowing accent rim (`FocusSpotlight.tsx`), corner brand watermark (`BrandWatermark.tsx`), split/headline-top editorial copy overlays (`SceneCopyOverlay.tsx`), `<Sequence>` + `startFrom` frame-locked video alignment, and directional whip-blur stage envelopes.
+- **Launch Audio Engine (`#67`, `#68`):** Zero-asset procedural transition whip-whoosh & Apple-style marimba/glass title-pop SFX (`src/audio/sfx-synth.ts`), plus `--bgm auto` deterministic ambient synth-pulse chord bed and `--bgm file` FFmpeg seamless looping (`src/audio/bgm.ts`) with 350ms/650ms fades and smooth `-5dB` SFX / `-10dB` TTS auto-ducking.
+- **CLI, MCP, Skill & Self-Recorded Showcase (`#69`, `#70`, `#71`, `#72`):** Zero-config `rolltape <url> --style launch` CLI flags (`--pacing`, `--brand`, `--bgm`, `--camera-3d`, `--spotlight`, `--viewport`), upgraded MCP tools (`plan_demo`, `render_video`, `inspect_frame` returning `sceneKind`, `sceneLayout`, `camera3d`, `spotlightActive`), updated portable `SKILL.md` v0.2 recipes & parity tests, `test/launch-e2e.test.ts`, and refreshed Launch Mode self-recorded hero GIF & `README.md`.
+
 ## [0.1.0] — 2026-12-27
 
 Initial public open-source release of **`rolltape`** — Screen Studio for coding agents.
