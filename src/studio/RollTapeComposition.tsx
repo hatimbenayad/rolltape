@@ -1,5 +1,6 @@
 import type React from "react";
 import { AbsoluteFill, Audio, OffthreadVideo, useCurrentFrame } from "remotion";
+import { AnimatedBackdrop } from "./components/AnimatedBackdrop.js";
 import { CaptionBar } from "./components/CaptionBar.js";
 import { KeystrokeHud } from "./components/KeystrokeHud.js";
 import { SyntheticCursor } from "./components/SyntheticCursor.js";
@@ -38,11 +39,11 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
   return (
     <AbsoluteFill
       style={{
-        background: theme.backgroundCss,
         position: "relative",
         overflow: "hidden",
       }}
     >
+      <AnimatedBackdrop theme={theme} frame={safeFrameIndex} fps={timeline.fps} />
       {audioUrl ? <Audio src={audioUrl} /> : null}
 
       <div

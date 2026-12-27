@@ -49,7 +49,7 @@ npx rolltape render --session .rolltape/session --preset 16:9 --theme studio-dar
 
 ### Supported Options
 - **Presets (`--preset`):** `16:9` (1920x1080@60fps), `1:1` (1080x1080@60fps), `9:16` (1080x1920@60fps), `gif` (960x540@20fps 2-pass palette).
-- **Themes (`--theme`):** `studio-dark`, `aurora`, `sunset`, `slate`, `minimal-light`.
+- **Themes (`--theme`):** `studio-dark`, `aurora`, `sunset`, `slate`, `minimal-light`, `apple-clean`, `pastel-aurora`, `violet-glow`.
 - **Window Frames (`--window-frame`):** `macos-dark`, `macos-light`, `minimal`, `none`.
 - **Audio (`--audio`):** `sfx` (default procedural click/key/whoosh WAV), `off`, `tts` (pluggable `--tts-provider silent|kokoro|edge-tts`).
 - **Overlays:** `--captions` / `--no-captions`, `--keystrokes` / `--no-keystrokes`, `--window-url <label>`.
