@@ -1,6 +1,6 @@
 {
   "name": "rolltape",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open-source Screen Studio for coding agents — turn any localhost app into a 60fps product demo video.",
   "license": "MIT",
   "type": "module",

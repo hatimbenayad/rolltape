@@ -3,6 +3,22 @@
 All notable changes to `rolltape` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] — 2026-12-27
+
+**Motion Graphics Engine, Native Kokoro-82M Voiceover & GitHub Action** — turns any web app into a high-energy, voice-narrated SaaS launch trailer with floating animated micro-components, rolling stat counters, interactive cursor toggles/CTAs, and aggressive 3D macro sweeps.
+
+### Added
+- **Motion Graphics & Micro-Component Engine (`#86`, `#87`, `#88`):**
+  - Floating spring-bouncing, parallax-drifting `overlays` (`pill`, `badge`, `notification`, `toggle`, `sparkle`) attachable to any scene (`FloatingOverlays.tsx`) and auto-extracted from page headings/CTAs in `--style launch`.
+  - New high-energy motion scene kinds: `stat` (Apple-keynote rolling number counter + tilted popping badge in `StatCountScene.tsx`), `toggle-hero` (live cursor switch flip with glow, ripple & sparkle burst), and `cta-click` (tilted 3D CTA pill click in `InteractiveHeroScene.tsx`).
+  - Aggressive `macro-card` (frameless tight macro component crop) and `tilted-bleed` (edge-bleeding 3D dolly glide) recording layouts with continuous 3D camera drift and synchronized `interactionImpulses` click/pop SFX.
+  - Cookie-consent banner filter (`Opt out`, `Privacy settings`, `Accept`, etc.) and external-URL app title detection in `src/discover/salience.ts`.
+- **Native `kokoro-js` Local Voiceover (`#82`):** Optional `kokoro-js` ONNX runtime (`Kokoro-82M-v1.0-ONNX`, `q8` CPU, cached in-process, zero Python required), `--voice` / `--voice-speed` CLI & MCP flags, and voice-driven scene pacing with `-10dB` BGM ducking.
+- **Reusable GitHub Action, Curated Profiles & CLI `inspect` (`#78`, `#79`, `#80`):** Composite `action.yml` + `docs/github-action.md`, `--profile product-hunt | x-launch | readme-gif | mobile-reel`, and `rolltape inspect` terminal visual QA subcommand.
+
+### Fixed
+- **Zero-Overlap Voiceover & Slow-Mo Recording Sync (`#90`):** Expanded recording scene durations cleanly when spoken narration exceeds clip length, passed proportional `playbackRate` to `<OffthreadVideo>` so cursor/zoom/spotlight stay 100% pixel-locked, and enforced a hard non-overlap voice cursor invariant (`>= 220ms` breath gap) across all scenes.
+
 ## [0.2.0] — 2026-12-27
 
 **Launch Video Engine (`--style launch`)** — 20 atomic PRs (`#53`–`#72`) transforming `rolltape` from a Screen Studio recorder into a full SaaS product launch trailer & vertical `9:16` reel generator.
