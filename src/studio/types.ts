@@ -1,6 +1,11 @@
-import type { MotionTimeline } from "../motion/index.js";
+import type { Camera3DFrameState, MotionTimeline } from "../motion/index.js";
 import type { MediaProbeResult } from "../record/index.js";
-import type { RenderConfig, RollTapeTelemetry } from "../schema/index.js";
+import type {
+  RenderConfig,
+  RollTapeTelemetry,
+  SceneKind,
+  SceneLayout,
+} from "../schema/index.js";
 
 export interface RollTapeCompositionProps {
   videoUrl: string;
@@ -48,7 +53,11 @@ export interface RenderStillResult {
   height: number;
   frame: number;
   tMs: number;
+  sceneKind: SceneKind;
+  sceneLayout: SceneLayout;
   cameraScale: number;
+  camera3d: Camera3DFrameState;
+  spotlightActive: boolean;
   cursor: {
     x: number;
     y: number;
