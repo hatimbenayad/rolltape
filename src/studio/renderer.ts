@@ -169,7 +169,7 @@ export async function renderStudioVideo(
       width: presetSpec.width,
       height: presetSpec.height,
       fps: presetSpec.isGif ? presetSpec.gifFps : config.fps,
-      durationMs: telemetry.capture.durationMs,
+      durationMs: timeline.durationMs,
       fileSizeBytes: fileStats.size,
       probe,
     };
