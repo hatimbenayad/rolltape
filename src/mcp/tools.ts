@@ -77,6 +77,8 @@ function resolveLaunchAwareRenderConfig(args: {
   windowFrame?: RenderConfig["windowFrame"];
   audio?: RenderConfig["audio"];
   ttsProvider?: RenderConfig["ttsProvider"];
+  voice?: string;
+  voiceSpeed?: number;
   captions?: boolean;
   keystrokes?: boolean;
   windowUrl?: string;
@@ -112,8 +114,10 @@ function resolveLaunchAwareRenderConfig(args: {
     windowFrame:
       args.windowFrame ??
       (isLaunch ? (args.preset === "9:16" ? "iphone-dark" : "macos-light") : undefined),
-    audio: args.audio,
-    ttsProvider: args.ttsProvider,
+    audio: args.audio ?? (args.voice ? "tts" : undefined),
+    ttsProvider: args.ttsProvider ?? (args.voice ? "kokoro" : undefined),
+    voice: args.voice,
+    voiceSpeed: args.voiceSpeed,
     captions: args.captions,
     keystrokes: args.keystrokes,
     windowUrl: args.windowUrl,
@@ -299,6 +303,19 @@ export function registerRollTapeTools(server: McpServer): void {
       ),
       audio: AudioModeSchema.optional().describe("sfx | off | tts"),
       ttsProvider: TtsProviderNameSchema.optional().describe("silent | kokoro | edge-tts"),
+      voice: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe("Local Kokoro/Edge TTS voice ID (e.g. af_heart, am_michael); auto-enables Kokoro TTS"),
+      voiceSpeed: z
+        .number()
+        .finite()
+        .min(0.6)
+        .max(1.6)
+        .optional()
+        .describe("Voiceover speaking speed multiplier (0.6..1.6, default 1.05)"),
       captions: z.boolean().optional().describe("Show animated scene captions"),
       keystrokes: z.boolean().optional().describe("Show keystroke pill HUD"),
       windowUrl: z.string().optional().describe("Custom URL string in macOS titlebar pill"),

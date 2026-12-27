@@ -186,6 +186,8 @@ export const RenderConfigSchema = z.object({
   windowFrame: WindowFrameStyleSchema.default("macos-dark"),
   audio: AudioModeSchema.default("sfx"),
   ttsProvider: TtsProviderNameSchema.default("silent"),
+  voice: z.string().trim().min(1).optional(),
+  voiceSpeed: z.number().finite().min(0.6).max(1.6).default(1.05),
   captions: z.boolean().default(true),
   keystrokes: z.boolean().default(true),
   fps: z.number().int().min(15).max(120).default(60),
