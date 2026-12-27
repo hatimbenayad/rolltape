@@ -3,6 +3,7 @@ import { AbsoluteFill, Audio, OffthreadVideo, useCurrentFrame } from "remotion";
 import { AnimatedBackdrop } from "./components/AnimatedBackdrop.js";
 import { CaptionBar } from "./components/CaptionBar.js";
 import { KeystrokeHud } from "./components/KeystrokeHud.js";
+import { KineticTitleScene } from "./components/KineticTitleScene.js";
 import { SyntheticCursor } from "./components/SyntheticCursor.js";
 import { WindowFrame } from "./components/WindowFrame.js";
 import { computeWindowLayout } from "./presets.js";
@@ -34,7 +35,8 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
     hasCaptions: hasAnyCaption,
   });
 
-  const { camera, cursor, keystrokeHud, caption } = motion;
+  const { camera, cursor, keystrokeHud, caption, scene } = motion;
+  const isInterstitial = scene.kind === "title" || scene.kind === "outro";
 
   return (
     <AbsoluteFill
@@ -46,65 +48,77 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
       <AnimatedBackdrop theme={theme} frame={safeFrameIndex} fps={timeline.fps} />
       {audioUrl ? <Audio src={audioUrl} /> : null}
 
-      <div
-        style={{
-          position: "absolute",
-          left: layout.offsetX,
-          top: layout.offsetY,
-          width: layout.windowWidth,
-          height: layout.windowHeight,
-        }}
-      >
-        <WindowFrame
-          style={config.windowFrame}
-          width={layout.windowWidth}
-          height={layout.windowHeight}
-          titlebarHeight={layout.titlebarHeight}
-          borderRadiusPx={config.borderRadiusPx}
-          urlDisplay={windowUrlDisplay}
-          glowColor={theme.glowCss}
-        >
+      {isInterstitial ? (
+        <KineticTitleScene
+          scene={scene}
+          theme={theme}
+          canvasWidth={layout.canvasWidth}
+          frame={safeFrameIndex}
+          fps={timeline.fps}
+        />
+      ) : (
+        <>
           <div
             style={{
               position: "absolute",
-              inset: 0,
-              transformOrigin: "50% 50%",
-              transform: `translate(${camera.translateXRatio * 100}%, ${camera.translateYRatio * 100}%) scale(${camera.scale})`,
-              willChange: "transform",
+              left: layout.offsetX,
+              top: layout.offsetY,
+              width: layout.windowWidth,
+              height: layout.windowHeight,
             }}
           >
-            <OffthreadVideo
-              src={videoUrl}
-              muted
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                display: "block",
-              }}
-            />
+            <WindowFrame
+              style={config.windowFrame}
+              width={layout.windowWidth}
+              height={layout.windowHeight}
+              titlebarHeight={layout.titlebarHeight}
+              borderRadiusPx={config.borderRadiusPx}
+              urlDisplay={windowUrlDisplay}
+              glowColor={theme.glowCss}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  transformOrigin: "50% 50%",
+                  transform: `translate(${camera.translateXRatio * 100}%, ${camera.translateYRatio * 100}%) scale(${camera.scale})`,
+                  willChange: "transform",
+                }}
+              >
+                <OffthreadVideo
+                  src={videoUrl}
+                  muted
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    display: "block",
+                  }}
+                />
 
-            <SyntheticCursor
-              cursor={cursor}
-              cameraScale={camera.scale}
-              sizePx={config.cursor.sizePx}
-              rippleColor={theme.rippleColor}
-            />
+                <SyntheticCursor
+                  cursor={cursor}
+                  cameraScale={camera.scale}
+                  sizePx={config.cursor.sizePx}
+                  rippleColor={theme.rippleColor}
+                />
+              </div>
+
+              <KeystrokeHud
+                hud={keystrokeHud}
+                theme={theme}
+                compact={layout.canvasWidth <= 1080}
+              />
+            </WindowFrame>
           </div>
 
-          <KeystrokeHud
-            hud={keystrokeHud}
+          <CaptionBar
+            caption={caption}
             theme={theme}
-            compact={layout.canvasWidth <= 1080}
+            canvasWidth={layout.canvasWidth}
           />
-        </WindowFrame>
-      </div>
-
-      <CaptionBar
-        caption={caption}
-        theme={theme}
-        canvasWidth={layout.canvasWidth}
-      />
+        </>
+      )}
     </AbsoluteFill>
   );
 };
