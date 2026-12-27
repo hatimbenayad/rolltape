@@ -63,3 +63,68 @@ Every Unit in Phase 2 Construction follows this exact loop:
 4. Run full local verification: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`.
 5. Open PR targeting `develop` with `Closes #<issue>` and AI-DLC Evidence Summary.
 6. Wait for `ci` check to pass, then squash-merge and delete head branch.
+
+
+---
+
+## 4. `v0.2.0` Launch Video Engine — 20-Unit DAG (`U13`–`U32`)
+
+```mermaid
+flowchart TD
+    U13["#33 U13: v0.2.0 Specs & DAG"] --> U14["#34 U14: Launch Plan Schema"]
+    U13 --> U15["#35 U15: Launch RenderConfig Schema"]
+    U14 --> U16["#36 U16: Auto-Hook/Outro Storyboarder"]
+    U15 --> U16
+    U16 --> U17["#37 U17: Launch Pacing & Macro Hints"]
+    U15 --> U18["#38 U18: 3D Perspective Camera Rig"]
+    U15 --> U19["#39 U19: Focus Spotlight & Macro Zoom"]
+    U14 --> U20["#40 U20: Whip-Pan & Blur Transitions"]
+    U18 --> U21["#41 U21: Multi-Kind Launch Timeline"]
+    U19 --> U21
+    U20 --> U21
+    U15 --> U22["#42 U22: Living Backdrops & Bright Themes"]
+    U21 --> U23["#43 U23: Kinetic Typography Scenes"]
+    U22 --> U23
+    U18 --> U24["#44 U24: 3D WindowFrame & iPhone Chrome"]
+    U22 --> U24
+    U19 --> U25["#45 U25: Spotlight Overlay & Watermark"]
+    U22 --> U25
+    U21 --> U26["#46 U26: Split Layouts & Transition Comp"]
+    U23 --> U26
+    U24 --> U26
+    U25 --> U26
+    U21 --> U27["#47 U27: Whip-Whoosh & Title Pop SFX"]
+    U15 --> U28["#48 U28: BGM Bed & Auto-Ducking"]
+    U27 --> U28
+    U17 --> U29["#49 U29: CLI Launch Mode Flags"]
+    U26 --> U29
+    U28 --> U29
+    U29 --> U30["#50 U30: MCP Launch Tools Upgrade"]
+    U29 --> U31["#51 U31: SKILL.md v0.2 Launch Docs"]
+    U30 --> U31
+    U30 --> U32["#52 U32: Launch E2E & Hero Trailer"]
+    U31 --> U32
+```
+
+| Unit | Issue | Bolt | Spec Path | Dependencies |
+| :--- | :--- | :--- | :--- | :--- |
+| **U13** | `#33` | Bolt 8 | `specs/units/U13-launch-specs/` | `v0.1.0` |
+| **U14** | `#34` | Bolt 8 | `specs/units/U14-launch-plan-schema/` | `#33` |
+| **U15** | `#35` | Bolt 8 | `specs/units/U15-launch-render-schema/` | `#33` |
+| **U16** | `#36` | Bolt 9 | `specs/units/U16-launch-storyboarder/` | `#34`, `#35` |
+| **U17** | `#37` | Bolt 9 | `specs/units/U17-launch-pacing-planner/` | `#36` |
+| **U18** | `#38` | Bolt 10 | `specs/units/U18-camera-3d-rig/` | `#35` |
+| **U19** | `#39` | Bolt 10 | `specs/units/U19-spotlight-engine/` | `#35` |
+| **U20** | `#40` | Bolt 10 | `specs/units/U20-transition-physics/` | `#34` |
+| **U21** | `#41` | Bolt 10 | `specs/units/U21-launch-timeline/` | `#38`, `#39`, `#40` |
+| **U22** | `#42` | Bolt 11 | `specs/units/U22-living-backdrops/` | `#35` |
+| **U23** | `#43` | Bolt 11 | `specs/units/U23-kinetic-typography/` | `#41`, `#42` |
+| **U24** | `#44` | Bolt 11 | `specs/units/U24-3d-window-iphone-frame/` | `#38`, `#42` |
+| **U25** | `#45` | Bolt 11 | `specs/units/U25-spotlight-watermark/` | `#39`, `#42` |
+| **U26** | `#46` | Bolt 11 | `specs/units/U26-launch-layouts-transitions/` | `#41`, `#43`, `#44`, `#45` |
+| **U27** | `#47` | Bolt 12 | `specs/units/U27-transition-sfx/` | `#41` |
+| **U28** | `#48` | Bolt 12 | `specs/units/U28-bgm-ducking/` | `#35`, `#47` |
+| **U29** | `#49` | Bolt 13 | `specs/units/U29-cli-launch-mode/` | `#37`, `#46`, `#48` |
+| **U30** | `#50` | Bolt 13 | `specs/units/U30-mcp-launch-tools/` | `#49` |
+| **U31** | `#51` | Bolt 13 | `specs/units/U31-skill-launch-docs/` | `#49`, `#50` |
+| **U32** | `#52` | Bolt 13 | `specs/units/U32-launch-showcase-e2e/` | `#50`, `#51` |
