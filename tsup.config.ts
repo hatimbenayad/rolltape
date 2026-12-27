@@ -11,6 +11,7 @@ export default defineConfig([
     clean: true,
     target: "node22",
     splitting: false,
+    external: ["kokoro-js"],
     esbuildOptions(options) {
       options.keepNames = false;
     },
@@ -25,6 +26,7 @@ export default defineConfig([
     clean: false,
     target: "node22",
     splitting: false,
+    external: ["kokoro-js"],
     esbuildOptions(options) {
       options.keepNames = false;
     },

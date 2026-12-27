@@ -38,6 +38,13 @@ export interface BuildAudioTrackOptions {
   sampleRate?: number;
   ttsProviderOverride?: TtsProvider;
   voice?: string;
+  voiceSpeed?: number;
+}
+
+export interface VoiceSpan {
+  sceneId: string;
+  startMs: number;
+  endMs: number;
 }
 
 export interface AudioMixResult {
@@ -55,8 +62,20 @@ export interface AudioMixResult {
     titlePops: number;
   };
   narrationClips: number;
+  voiceSpans?: VoiceSpan[];
+  adjustedTelemetry?: RollTapeTelemetry;
   fallbackReason?: string;
 }
+
+interface SynthesizedSceneVoice {
+  sceneId: string;
+  left: Float32Array;
+  right: Float32Array;
+  durationMs: number;
+}
+
+const VOICE_BREATH_PAD_MS = 350;
+const VOICE_MIN_GAP_MS = 220;
 
 function mapVideoMsToOutputMs(
   segments: readonly TimelineSceneSegment[],
@@ -65,7 +84,9 @@ function mapVideoMsToOutputMs(
   for (const seg of segments) {
     if (seg.videoStartMs !== null && seg.videoEndMs !== null) {
       if (videoMs >= seg.videoStartMs && videoMs <= seg.videoEndMs) {
-        return seg.outStartMs + (videoMs - seg.videoStartMs);
+        const videoSpan = Math.max(1, seg.videoEndMs - seg.videoStartMs);
+        const outSpan = Math.max(1, seg.outEndMs - seg.outStartMs);
+        return seg.outStartMs + ((videoMs - seg.videoStartMs) / videoSpan) * outSpan;
       }
     }
   }
@@ -99,7 +120,7 @@ function mixMonoIntoStereo(params: {
 export async function buildStudioAudioTrack(
   options: BuildAudioTrackOptions,
 ): Promise<AudioMixResult> {
-  const telemetry = parseTelemetry(options.telemetry);
+  const baseTelemetry = parseTelemetry(options.telemetry);
   const config = parseRenderConfig(options.config);
   const sampleRate = options.sampleRate ?? DEFAULT_SAMPLE_RATE;
 
@@ -110,13 +131,94 @@ export async function buildStudioAudioTrack(
       bgmMode: "off",
       ttsProvider: config.ttsProvider,
       sampleRate,
-      durationMs: telemetry.capture.durationMs,
+      durationMs: baseTelemetry.capture.durationMs,
       sfxCounts: { clicks: 0, keys: 0, whooshes: 0, transitions: 0, titlePops: 0 },
       narrationClips: 0,
     };
   }
 
-  const timeline = options.timeline ?? computeMotionTimeline(telemetry, config);
+  // Stage 1: Optional local TTS synthesis BEFORE final timeline layout so interstitial
+  // title/outro scenes can expand to fit spoken narration without bleeding across cuts.
+  const synthesizedClips: SynthesizedSceneVoice[] = [];
+  let fallbackReason: string | undefined;
+
+  if (config.audio === "tts") {
+    const provider = resolveTtsProvider(config.ttsProvider, options.ttsProviderOverride);
+    const available = await provider.isAvailable();
+
+    if (!available) {
+      fallbackReason = `TTS provider "${provider.name}" is not installed on PATH; rendered procedural SFX only.`;
+    } else if (provider.name !== "silent") {
+      const tmpTtsDir = path.join(
+        os.tmpdir(),
+        `rolltape-tts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      );
+      await mkdir(tmpTtsDir, { recursive: true });
+
+      try {
+        const voice = options.voice ?? config.voice;
+        const speed = options.voiceSpeed ?? config.voiceSpeed;
+
+        for (const scene of baseTelemetry.scenes) {
+          const text = scene.narration ?? scene.caption;
+          if (!text) continue;
+          const sceneWav = path.join(tmpTtsDir, `${scene.id.replace(/[^a-zA-Z0-9_-]/g, "_")}.wav`);
+          await provider.synthesizeScene({
+            text,
+            outputWavPath: sceneWav,
+            voice,
+            speed,
+          });
+          const decoded = parseWavPcm(await readFile(sceneWav));
+          const durationMs = Math.round((decoded.left.length / Math.max(1, decoded.sampleRate)) * 1000);
+          synthesizedClips.push({
+            sceneId: scene.id,
+            left: decoded.left,
+            right: decoded.right,
+            durationMs,
+          });
+        }
+      } catch (err) {
+        synthesizedClips.length = 0;
+        fallbackReason = `TTS synthesis failed (${err instanceof Error ? err.message : String(err)}); rendered procedural SFX only.`;
+      } finally {
+        await rm(tmpTtsDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
+
+  // Voice-driven pacing: expand ANY scene (interstitial OR recording) when spoken narration
+  // is longer than the scene's base duration so voice clips NEVER bleed into the next scene.
+  let telemetry = baseTelemetry;
+  let timelineChanged = false;
+  if (synthesizedClips.length > 0) {
+    const clipById = new Map(synthesizedClips.map((c) => [c.sceneId, c]));
+    const updatedScenes = baseTelemetry.scenes.map((scene) => {
+      const clip = clipById.get(scene.id);
+      if (!clip) return scene;
+
+      const isRecording = (scene.kind ?? "recording") === "recording";
+      const baseSpanMs = isRecording
+        ? Math.max(100, scene.endMs - scene.startMs)
+        : (scene.durationMs ?? 1800);
+      const currentMs = Math.max(baseSpanMs, scene.durationMs ?? 0);
+      const neededMs = Math.min(15_000, clip.durationMs + VOICE_BREATH_PAD_MS);
+
+      if (neededMs > currentMs) {
+        timelineChanged = true;
+        return { ...scene, durationMs: neededMs };
+      }
+      return scene;
+    });
+    if (timelineChanged) {
+      telemetry = parseTelemetry({ ...baseTelemetry, scenes: updatedScenes });
+    }
+  }
+
+  const timeline =
+    !timelineChanged && options.timeline
+      ? options.timeline
+      : computeMotionTimeline(telemetry, config);
   const effectiveDurationMs = Math.max(telemetry.capture.durationMs, timeline.durationMs);
   const totalDurationMs = effectiveDurationMs + 150;
   const totalSamples = Math.max(1, Math.ceil((totalDurationMs / 1000) * sampleRate));
@@ -220,58 +322,63 @@ export async function buildStudioAudioTrack(
       });
       titlePops += 1;
     }
+
+    for (const impulse of timeline.interactionImpulses) {
+      const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
+      if (impulse.kind === "stat-pop") {
+        mixMonoIntoStereo({
+          left: sfxLeft,
+          right: sfxRight,
+          clip: titlePopClip,
+          startSample,
+          pan: 0,
+          gain: 0.95,
+        });
+        titlePops += 1;
+      } else {
+        mixMonoIntoStereo({
+          left: sfxLeft,
+          right: sfxRight,
+          clip: clickClip,
+          startSample,
+          pan: 0,
+          gain: 1.05,
+        });
+        clicks += 1;
+      }
+    }
   }
 
-  // Optional local TTS voiceover layer with automatic SFX ducking
+  // Stage 2: Place synthesized voiceover clips on the exact stitched timeline with a hard
+  // non-overlap cursor invariant so two voiceover clips can NEVER overlap by even 1 sample.
   const voiceLeft = new Float32Array(totalSamples);
   const voiceRight = new Float32Array(totalSamples);
   const duckMask = new Uint8Array(totalSamples);
-  let narrationClips = 0;
-  let fallbackReason: string | undefined;
+  const segById = new Map(timeline.segments.map((seg) => [seg.id, seg]));
+  const minGapSamples = Math.round((VOICE_MIN_GAP_MS / 1000) * sampleRate);
+  let nextVoiceCursorSample = 0;
+  const voiceSpans: VoiceSpan[] = [];
 
-  if (config.audio === "tts") {
-    const provider = resolveTtsProvider(config.ttsProvider, options.ttsProviderOverride);
-    const available = await provider.isAvailable();
+  for (const clip of synthesizedClips) {
+    const segStartMs = segById.get(clip.sceneId)?.outStartMs ?? 0;
+    const desiredStartSample = Math.max(0, Math.round(((segStartMs + 80) / 1000) * sampleRate));
+    const startSample = Math.max(desiredStartSample, nextVoiceCursorSample);
+    const limit = Math.min(clip.left.length, totalSamples - startSample);
+    if (limit <= 0) continue;
 
-    if (!available) {
-      fallbackReason = `TTS provider "${provider.name}" is not installed on PATH; rendered procedural SFX only.`;
-    } else if (provider.name !== "silent") {
-      const tmpTtsDir = path.join(
-        os.tmpdir(),
-        `rolltape-tts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      );
-      await mkdir(tmpTtsDir, { recursive: true });
-
-      try {
-        const segById = new Map(timeline.segments.map((seg) => [seg.id, seg]));
-        for (const scene of telemetry.scenes) {
-          const text = scene.narration ?? scene.caption;
-          if (!text) continue;
-          const sceneWav = path.join(tmpTtsDir, `${scene.id.replace(/[^a-zA-Z0-9_-]/g, "_")}.wav`);
-          await provider.synthesizeScene({
-            text,
-            outputWavPath: sceneWav,
-            voice: options.voice,
-          });
-          const decoded = parseWavPcm(await readFile(sceneWav));
-          const segStartMs = segById.get(scene.id)?.outStartMs ?? scene.startMs;
-          const startSample = Math.round((segStartMs / 1000) * sampleRate);
-          const limit = Math.min(decoded.left.length, totalSamples - startSample);
-          for (let i = 0; i < limit; i += 1) {
-            voiceLeft[startSample + i] =
-              (voiceLeft[startSample + i] ?? 0) + (decoded.left[i] ?? 0) * 0.85;
-            voiceRight[startSample + i] =
-              (voiceRight[startSample + i] ?? 0) + (decoded.right[i] ?? 0) * 0.85;
-            duckMask[startSample + i] = 1;
-          }
-          narrationClips += 1;
-        }
-      } catch (err) {
-        fallbackReason = `TTS synthesis failed (${err instanceof Error ? err.message : String(err)}); rendered procedural SFX only.`;
-      } finally {
-        await rm(tmpTtsDir, { recursive: true, force: true }).catch(() => {});
-      }
+    for (let i = 0; i < limit; i += 1) {
+      voiceLeft[startSample + i] = (voiceLeft[startSample + i] ?? 0) + (clip.left[i] ?? 0) * 0.88;
+      voiceRight[startSample + i] =
+        (voiceRight[startSample + i] ?? 0) + (clip.right[i] ?? 0) * 0.88;
+      duckMask[startSample + i] = 1;
     }
+
+    voiceSpans.push({
+      sceneId: clip.sceneId,
+      startMs: Math.round((startSample / sampleRate) * 1000),
+      endMs: Math.round(((startSample + limit) / sampleRate) * 1000),
+    });
+    nextVoiceCursorSample = startSample + limit + minGapSamples;
   }
 
   // Optional BGM audio bed (procedural ambient pulse or decoded/looped user file)
@@ -330,7 +437,9 @@ export async function buildStudioAudioTrack(
     sampleRate,
     durationMs: effectiveDurationMs,
     sfxCounts: { clicks, keys, whooshes, transitions, titlePops },
-    narrationClips,
+    narrationClips: synthesizedClips.length,
+    voiceSpans: voiceSpans.length > 0 ? voiceSpans : undefined,
+    adjustedTelemetry: timelineChanged ? telemetry : undefined,
     fallbackReason,
   };
 }
