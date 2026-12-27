@@ -9,8 +9,11 @@ import {
 import {
   SceneKindSchema,
   SceneLayoutSchema,
+  SceneOverlaySchema,
   SceneTransitionSchema,
+  StatBlockSchema,
   TitleAnimationSchema,
+  ToggleHeroSchema,
 } from "./plan.js";
 
 const TimestampMsSchema = z.number().finite().min(0);
@@ -107,6 +110,9 @@ export const TelemetrySceneMarkerSchema = z
     durationMs: z.number().int().min(400).max(15_000).optional(),
     caption: z.string().trim().min(1).optional(),
     narration: z.string().trim().min(1).optional(),
+    overlays: z.array(SceneOverlaySchema).max(12).optional(),
+    stat: StatBlockSchema.optional(),
+    toggleHero: ToggleHeroSchema.optional(),
     startMs: TimestampMsSchema,
     endMs: TimestampMsSchema,
   })

@@ -1,8 +1,11 @@
 import type {
   SceneKind,
   SceneLayout,
+  SceneOverlay,
   SceneTransition,
+  StatBlock,
   TitleAnimation,
+  ToggleHero,
 } from "../schema/index.js";
 
 export interface Point2D {
@@ -85,6 +88,13 @@ export interface TitleImpulse {
   kind: "title" | "outro";
 }
 
+export interface InteractionImpulse {
+  tMs: number;
+  frame: number;
+  sceneId: string;
+  kind: "click" | "toggle" | "stat-pop";
+}
+
 export interface KeystrokeHudState {
   visible: boolean;
   label: string;
@@ -120,6 +130,9 @@ export interface TimelineSceneSegment {
   titleAnimation?: TitleAnimation;
   caption?: string;
   narration?: string;
+  overlays?: SceneOverlay[];
+  stat?: StatBlock;
+  toggleHero?: ToggleHero;
   outStartMs: number;
   outEndMs: number;
   outStartFrame: number;
@@ -138,7 +151,11 @@ export interface SceneFrameMeta {
   subtitle?: string;
   ctaLabel?: string;
   titleAnimation?: TitleAnimation;
+  overlays?: SceneOverlay[];
+  stat?: StatBlock;
+  toggleHero?: ToggleHero;
   progress: number;
+  elapsedMs: number;
 }
 
 export interface MotionFrame {
@@ -166,4 +183,5 @@ export interface MotionTimeline {
   zoomImpulses: ZoomImpulse[];
   transitionImpulses: TransitionImpulse[];
   titleImpulses: TitleImpulse[];
+  interactionImpulses: InteractionImpulse[];
 }
