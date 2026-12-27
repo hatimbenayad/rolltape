@@ -6,11 +6,19 @@ import type { MotionTimeline, TimelineSceneSegment } from "../motion/index.js";
 import { parseRenderConfig, parseTelemetry } from "../schema/index.js";
 import type {
   AudioMode,
+  BgmMode,
   RenderConfig,
   RollTapeTelemetry,
   SceneTransition,
   TtsProviderName,
 } from "../schema/index.js";
+import {
+  BGM_SFX_DUCK_DB,
+  BGM_TTS_DUCK_DB,
+  applyBgmFadesAndDucking,
+  decodeAndLoopBgmFile,
+  synthesizeAmbientBgmBed,
+} from "./bgm.js";
 import {
   synthesizeKeystroke,
   synthesizeMouseClick,
@@ -35,6 +43,7 @@ export interface BuildAudioTrackOptions {
 export interface AudioMixResult {
   audioPath?: string;
   mode: AudioMode;
+  bgmMode: BgmMode;
   ttsProvider: TtsProviderName;
   sampleRate: number;
   durationMs: number;
@@ -94,10 +103,11 @@ export async function buildStudioAudioTrack(
   const config = parseRenderConfig(options.config);
   const sampleRate = options.sampleRate ?? DEFAULT_SAMPLE_RATE;
 
-  if (config.audio === "off") {
+  if (config.audio === "off" && config.bgm.mode === "off") {
     return {
       audioPath: undefined,
       mode: "off",
+      bgmMode: "off",
       ttsProvider: config.ttsProvider,
       sampleRate,
       durationMs: telemetry.capture.durationMs,
@@ -137,77 +147,79 @@ export async function buildStudioAudioTrack(
   let titlePops = 0;
   const vw = Math.max(1, telemetry.capture.viewportWidth);
 
-  for (const event of telemetry.events) {
-    const outMs = mapVideoMsToOutputMs(timeline.segments, event.tMs);
-    const startSample = Math.round((outMs / 1000) * sampleRate);
-    if (event.type === "click") {
-      // Subtle ±18% stereo positioning following cursor horizontal coordinate
-      const pan = ((event.x / vw) * 2 - 1) * 0.18;
+  if (config.audio !== "off") {
+    for (const event of telemetry.events) {
+      const outMs = mapVideoMsToOutputMs(timeline.segments, event.tMs);
+      const startSample = Math.round((outMs / 1000) * sampleRate);
+      if (event.type === "click") {
+        // Subtle ±18% stereo positioning following cursor horizontal coordinate
+        const pan = ((event.x / vw) * 2 - 1) * 0.18;
+        mixMonoIntoStereo({
+          left: sfxLeft,
+          right: sfxRight,
+          clip: clickClip,
+          startSample,
+          pan,
+          gain: 1.0,
+        });
+        clicks += 1;
+      } else if (event.type === "key") {
+        const isShortcut = !event.isTyping || event.modifiers.length > 0 || event.key.length > 1;
+        const keyClip = synthesizeKeystroke(sampleRate, keys + event.key.charCodeAt(0), isShortcut);
+        mixMonoIntoStereo({
+          left: sfxLeft,
+          right: sfxRight,
+          clip: keyClip,
+          startSample,
+          pan: 0,
+          gain: 1.0,
+        });
+        keys += 1;
+      }
+    }
+
+    for (const impulse of timeline.zoomImpulses) {
+      const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
+      const clip = impulse.direction === "in" ? whooshInClip : whooshOutClip;
       mixMonoIntoStereo({
         left: sfxLeft,
         right: sfxRight,
-        clip: clickClip,
-        startSample,
-        pan,
-        gain: 1.0,
-      });
-      clicks += 1;
-    } else if (event.type === "key") {
-      const isShortcut = !event.isTyping || event.modifiers.length > 0 || event.key.length > 1;
-      const keyClip = synthesizeKeystroke(sampleRate, keys + event.key.charCodeAt(0), isShortcut);
-      mixMonoIntoStereo({
-        left: sfxLeft,
-        right: sfxRight,
-        clip: keyClip,
+        clip,
         startSample,
         pan: 0,
-        gain: 1.0,
+        gain: Math.min(1.2, 0.7 + impulse.magnitude * 0.5),
       });
-      keys += 1;
+      whooshes += 1;
     }
-  }
 
-  for (const impulse of timeline.zoomImpulses) {
-    const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
-    const clip = impulse.direction === "in" ? whooshInClip : whooshOutClip;
-    mixMonoIntoStereo({
-      left: sfxLeft,
-      right: sfxRight,
-      clip,
-      startSample,
-      pan: 0,
-      gain: Math.min(1.2, 0.7 + impulse.magnitude * 0.5),
-    });
-    whooshes += 1;
-  }
+    for (const impulse of timeline.transitionImpulses) {
+      const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
+      const clip = getTransitionClip(impulse.kind);
+      const pan = impulse.kind === "whip-left" ? -0.18 : 0;
+      mixMonoIntoStereo({
+        left: sfxLeft,
+        right: sfxRight,
+        clip,
+        startSample,
+        pan,
+        gain: 0.92,
+      });
+      transitions += 1;
+    }
 
-  for (const impulse of timeline.transitionImpulses) {
-    const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
-    const clip = getTransitionClip(impulse.kind);
-    const pan = impulse.kind === "whip-left" ? -0.18 : 0;
-    mixMonoIntoStereo({
-      left: sfxLeft,
-      right: sfxRight,
-      clip,
-      startSample,
-      pan,
-      gain: 0.92,
-    });
-    transitions += 1;
-  }
-
-  for (const impulse of timeline.titleImpulses) {
-    const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
-    const clip = impulse.kind === "outro" ? outroPopClip : titlePopClip;
-    mixMonoIntoStereo({
-      left: sfxLeft,
-      right: sfxRight,
-      clip,
-      startSample,
-      pan: 0,
-      gain: 0.9,
-    });
-    titlePops += 1;
+    for (const impulse of timeline.titleImpulses) {
+      const startSample = Math.round((impulse.tMs / 1000) * sampleRate);
+      const clip = impulse.kind === "outro" ? outroPopClip : titlePopClip;
+      mixMonoIntoStereo({
+        left: sfxLeft,
+        right: sfxRight,
+        clip,
+        startSample,
+        pan: 0,
+        gain: 0.9,
+      });
+      titlePops += 1;
+    }
   }
 
   // Optional local TTS voiceover layer with automatic SFX ducking
@@ -262,13 +274,47 @@ export async function buildStudioAudioTrack(
     }
   }
 
-  // Combine SFX (ducked -6dB wherever narration is active) + voiceover
+  // Optional BGM audio bed (procedural ambient pulse or decoded/looped user file)
+  let bgmLeft: Float32Array | undefined;
+  let bgmRight: Float32Array | undefined;
+
+  if (config.bgm.mode === "auto") {
+    const rawBed = synthesizeAmbientBgmBed(totalSamples, sampleRate);
+    const processed = applyBgmFadesAndDucking({
+      bgm: rawBed,
+      volume: config.bgm.volume,
+      sfxLeft,
+      sfxRight,
+      ttsMask: duckMask,
+      sfxDuckDb: Math.min(BGM_SFX_DUCK_DB, config.bgm.duckDb),
+      ttsDuckDb: Math.min(BGM_TTS_DUCK_DB, config.bgm.duckDb),
+    });
+    bgmLeft = processed.left;
+    bgmRight = processed.right;
+  } else if (config.bgm.mode === "file" && config.bgm.path) {
+    const rawBed = await decodeAndLoopBgmFile(config.bgm.path, totalSamples, sampleRate);
+    const processed = applyBgmFadesAndDucking({
+      bgm: rawBed,
+      volume: config.bgm.volume,
+      sfxLeft,
+      sfxRight,
+      ttsMask: duckMask,
+      sfxDuckDb: Math.min(BGM_SFX_DUCK_DB, config.bgm.duckDb),
+      ttsDuckDb: Math.min(BGM_TTS_DUCK_DB, config.bgm.duckDb),
+    });
+    bgmLeft = processed.left;
+    bgmRight = processed.right;
+  }
+
+  // Combine SFX (ducked -6dB wherever narration is active) + voiceover + BGM bed
   const masterLeft = new Float32Array(totalSamples);
   const masterRight = new Float32Array(totalSamples);
   for (let i = 0; i < totalSamples; i += 1) {
     const sfxGain = duckMask[i] === 1 ? 0.5 : 1.0;
-    masterLeft[i] = (sfxLeft[i] ?? 0) * sfxGain + (voiceLeft[i] ?? 0);
-    masterRight[i] = (sfxRight[i] ?? 0) * sfxGain + (voiceRight[i] ?? 0);
+    masterLeft[i] =
+      (sfxLeft[i] ?? 0) * sfxGain + (voiceLeft[i] ?? 0) + (bgmLeft ? (bgmLeft[i] ?? 0) : 0);
+    masterRight[i] =
+      (sfxRight[i] ?? 0) * sfxGain + (voiceRight[i] ?? 0) + (bgmRight ? (bgmRight[i] ?? 0) : 0);
   }
 
   const outputPath = path.resolve(options.outputPath);
@@ -279,6 +325,7 @@ export async function buildStudioAudioTrack(
   return {
     audioPath: outputPath,
     mode: config.audio,
+    bgmMode: config.bgm.mode,
     ttsProvider: config.ttsProvider,
     sampleRate,
     durationMs: effectiveDurationMs,
