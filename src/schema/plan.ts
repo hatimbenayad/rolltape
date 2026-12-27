@@ -9,14 +9,38 @@ import {
   ViewportSchema,
 } from "./common.js";
 
-const ZoomLevelSchema = z.number().finite().min(1).max(3);
+const ZoomLevelSchema = z.number().finite().min(1).max(3.2);
 const SettleMsSchema = z.number().int().min(0).max(30_000);
+
+export const SceneKindSchema = z.enum(["recording", "title", "outro"]);
+export type SceneKind = z.infer<typeof SceneKindSchema>;
+
+export const SceneLayoutSchema = z.enum([
+  "center",
+  "split-left",
+  "split-right",
+  "headline-top",
+]);
+export type SceneLayout = z.infer<typeof SceneLayoutSchema>;
+
+export const SceneTransitionSchema = z.enum([
+  "none",
+  "whip-left",
+  "whip-up",
+  "blur-zoom",
+  "fade",
+]);
+export type SceneTransition = z.infer<typeof SceneTransitionSchema>;
+
+export const TitleAnimationSchema = z.enum(["blur-reveal", "caret-type", "pop"]);
+export type TitleAnimation = z.infer<typeof TitleAnimationSchema>;
 
 export const ClickStepSchema = z.object({
   action: z.literal("click"),
   selector: z.string().trim().min(1, "Selector must be non-empty"),
   label: z.string().trim().min(1).optional(),
   zoom: ZoomLevelSchema.optional(),
+  spotlight: z.boolean().optional(),
   settleMs: SettleMsSchema.default(400),
 });
 
@@ -27,6 +51,7 @@ export const TypeStepSchema = z.object({
   delayMs: z.number().int().min(0).max(500).default(45),
   clear: z.boolean().default(false),
   zoom: ZoomLevelSchema.optional(),
+  spotlight: z.boolean().optional(),
   settleMs: SettleMsSchema.default(350),
 });
 
@@ -35,6 +60,7 @@ export const HoverStepSchema = z.object({
   selector: z.string().trim().min(1, "Selector must be non-empty"),
   label: z.string().trim().min(1).optional(),
   zoom: ZoomLevelSchema.optional(),
+  spotlight: z.boolean().optional(),
   durationMs: z.number().int().min(0).max(10_000).default(450),
 });
 
@@ -78,8 +104,8 @@ export const PlanStepSchema = z.discriminatedUnion("action", [
 export type PlanStep = z.infer<typeof PlanStepSchema>;
 
 export const SceneCameraSchema = z.object({
-  defaultZoom: z.number().finite().min(1).max(2.5).default(1.0),
-  focusZoom: z.number().finite().min(1).max(2.5).default(1.55),
+  defaultZoom: z.number().finite().min(1).max(3.2).default(1.0),
+  focusZoom: z.number().finite().min(1).max(3.2).default(1.55),
 });
 export type SceneCamera = z.infer<typeof SceneCameraSchema>;
 
@@ -88,14 +114,33 @@ export const DEFAULT_SCENE_CAMERA: SceneCamera = {
   focusZoom: 1.55,
 };
 
-export const PlanSceneSchema = z.object({
-  id: z.string().trim().min(1, "Scene id must be non-empty"),
-  title: z.string().trim().min(1, "Scene title must be non-empty"),
-  caption: z.string().trim().min(1).optional(),
-  narration: z.string().trim().min(1).optional(),
-  camera: SceneCameraSchema.default(DEFAULT_SCENE_CAMERA),
-  steps: z.array(PlanStepSchema).min(1, "Each scene must contain at least one step"),
-});
+export const PlanSceneSchema = z
+  .object({
+    id: z.string().trim().min(1, "Scene id must be non-empty"),
+    kind: SceneKindSchema.default("recording"),
+    title: z.string().trim().min(1, "Scene title must be non-empty"),
+    layout: SceneLayoutSchema.default("center"),
+    transition: SceneTransitionSchema.default("none"),
+    headline: z.string().trim().min(1).optional(),
+    accentWord: z.string().trim().min(1).optional(),
+    subtitle: z.string().trim().min(1).optional(),
+    ctaLabel: z.string().trim().min(1).optional(),
+    titleAnimation: TitleAnimationSchema.optional(),
+    durationMs: z.number().int().min(400).max(15_000).optional(),
+    caption: z.string().trim().min(1).optional(),
+    narration: z.string().trim().min(1).optional(),
+    camera: SceneCameraSchema.default(DEFAULT_SCENE_CAMERA),
+    steps: z.array(PlanStepSchema).default([]),
+  })
+  .superRefine((scene, ctx) => {
+    if (scene.kind === "recording" && scene.steps.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["steps"],
+        message: "Recording scenes must contain at least one step",
+      });
+    }
+  });
 export type PlanScene = z.infer<typeof PlanSceneSchema>;
 
 export const PlanMetaSchema = z.object({
