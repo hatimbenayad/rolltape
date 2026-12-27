@@ -8,6 +8,8 @@ export async function generatePlan(options: PlanOptions): Promise<PlanGeneration
   const baselinePlan = buildDeterministicPlan(discovery, {
     maxScenes: options.maxScenes,
     goal: options.goal,
+    style: options.style,
+    pacing: options.pacing,
   });
 
   if (!options.useAi) {

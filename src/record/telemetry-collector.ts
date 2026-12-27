@@ -95,7 +95,16 @@ export class TelemetryCollector {
 
   public beginScene(scene: {
     id: string;
+    kind?: TelemetrySceneMarker["kind"];
+    layout?: TelemetrySceneMarker["layout"];
+    transition?: TelemetrySceneMarker["transition"];
     title: string;
+    headline?: string;
+    accentWord?: string;
+    subtitle?: string;
+    ctaLabel?: string;
+    titleAnimation?: TelemetrySceneMarker["titleAnimation"];
+    durationMs?: number;
     caption?: string;
     narration?: string;
     startMs: number;
@@ -103,7 +112,16 @@ export class TelemetryCollector {
     const startMs = this.clampTimestamp(scene.startMs);
     const marker: TelemetrySceneMarker = {
       id: scene.id,
+      kind: scene.kind,
+      layout: scene.layout,
+      transition: scene.transition,
       title: scene.title,
+      headline: scene.headline,
+      accentWord: scene.accentWord,
+      subtitle: scene.subtitle,
+      ctaLabel: scene.ctaLabel,
+      titleAnimation: scene.titleAnimation,
+      durationMs: scene.durationMs,
       caption: scene.caption,
       narration: scene.narration,
       startMs,
