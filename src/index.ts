@@ -1,4 +1,4 @@
-export const ROLLTAPE_VERSION = "0.1.0";
+export const ROLLTAPE_VERSION = "0.2.0";
 
 export * as schema from "./schema/index.js";
 export * as discover from "./discover/index.js";

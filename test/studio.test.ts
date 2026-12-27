@@ -9,6 +9,7 @@ import { SCHEMA_VERSION, parseTelemetry } from "../src/schema/index.js";
 import {
   RENDER_PRESETS,
   STUDIO_THEMES,
+  computeBackdropOrbPositions,
   computeWindowLayout,
   formatWindowUrlDisplay,
   renderStudioStill,
@@ -18,7 +19,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 describe("U06 Studio presets, themes & macOS window layout math", () => {
-  it("defines all 4 presets and 5 curated themes", () => {
+  it("defines all 4 presets, 8 curated themes, and deterministic living orb positions", () => {
     expect(RENDER_PRESETS["16:9"]).toMatchObject({ width: 1920, height: 1080, fps: 60, isGif: false });
     expect(RENDER_PRESETS["1:1"]).toMatchObject({ width: 1080, height: 1080, fps: 60, isGif: false });
     expect(RENDER_PRESETS["9:16"]).toMatchObject({ width: 1080, height: 1920, fps: 60, isGif: false });
@@ -30,7 +31,26 @@ describe("U06 Studio presets, themes & macOS window layout math", () => {
       "sunset",
       "slate",
       "minimal-light",
+      "apple-clean",
+      "pastel-aurora",
+      "violet-glow",
     ]);
+
+    expect(STUDIO_THEMES["apple-clean"].isLight).toBe(true);
+    expect(STUDIO_THEMES["pastel-aurora"].lightCurtain).toBe(true);
+    expect(STUDIO_THEMES["violet-glow"].accentColor).toBe("#7c3aed");
+
+    const orbsA = computeBackdropOrbPositions(90, 60);
+    const orbsB = computeBackdropOrbPositions(90, 60);
+    const orbsLater = computeBackdropOrbPositions(240, 60);
+    expect(orbsA).toEqual(orbsB);
+    expect(orbsA[0].xPct).not.toBe(orbsLater[0].xPct);
+    for (const orb of orbsA) {
+      expect(orb.xPct).toBeGreaterThanOrEqual(0);
+      expect(orb.xPct).toBeLessThanOrEqual(100);
+      expect(orb.yPct).toBeGreaterThanOrEqual(0);
+      expect(orb.yPct).toBeLessThanOrEqual(100);
+    }
   });
 
   it("fits macOS window inside canvas bounds without overflow across all aspect presets", () => {

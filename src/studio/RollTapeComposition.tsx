@@ -1,12 +1,43 @@
 import type React from "react";
-import { AbsoluteFill, Audio, OffthreadVideo, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Audio, OffthreadVideo, Sequence, useCurrentFrame } from "remotion";
+import type { TransitionFrameState } from "../motion/index.js";
+import { AnimatedBackdrop } from "./components/AnimatedBackdrop.js";
+import { BrandWatermark } from "./components/BrandWatermark.js";
 import { CaptionBar } from "./components/CaptionBar.js";
+import { FocusSpotlight } from "./components/FocusSpotlight.js";
 import { KeystrokeHud } from "./components/KeystrokeHud.js";
+import { KineticTitleScene } from "./components/KineticTitleScene.js";
+import { SceneCopyOverlay } from "./components/SceneCopyOverlay.js";
 import { SyntheticCursor } from "./components/SyntheticCursor.js";
 import { WindowFrame } from "./components/WindowFrame.js";
 import { computeWindowLayout } from "./presets.js";
-import { STUDIO_THEMES } from "./themes.js";
+import { getThemePalette } from "./themes.js";
 import type { RollTapeCompositionProps } from "./types.js";
+
+export function buildTransitionStageStyle(
+  transition: TransitionFrameState,
+): React.CSSProperties {
+  if (!transition.active) {
+    return {};
+  }
+
+  const transforms: string[] = [];
+  if (transition.offsetXRatio !== 0 || transition.offsetYRatio !== 0) {
+    const tx = Math.round(transition.offsetXRatio * 10000) / 100;
+    const ty = Math.round(transition.offsetYRatio * 10000) / 100;
+    transforms.push(`translate3d(${tx}%, ${ty}%, 0)`);
+  }
+  if (transition.scale !== 1) {
+    transforms.push(`scale(${transition.scale})`);
+  }
+
+  return {
+    transform: transforms.length > 0 ? transforms.join(" ") : undefined,
+    filter: transition.blurPx > 0.1 ? `blur(${transition.blurPx}px)` : undefined,
+    opacity: transition.opacity,
+    willChange: "transform, filter, opacity",
+  };
+}
 
 export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
   videoUrl,
@@ -19,10 +50,15 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
   const frameIndex = useCurrentFrame();
   const safeFrameIndex = Math.max(0, Math.min(frameIndex, timeline.frames.length - 1));
   const motion = timeline.frames[safeFrameIndex]!;
-  const theme = STUDIO_THEMES[config.theme];
+  const theme = getThemePalette(config.theme);
+
+  const { camera, camera3d, spotlight, transition, cursor, keystrokeHud, caption, scene } = motion;
+  const isInterstitial = scene.kind === "title" || scene.kind === "outro";
 
   const hasAnyCaption =
-    config.captions && telemetry.scenes.some((scene) => Boolean(scene.caption));
+    config.captions &&
+    scene.layout === "center" &&
+    telemetry.scenes.some((s) => Boolean(s.caption));
 
   const layout = computeWindowLayout({
     preset: config.preset,
@@ -31,76 +67,148 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
     paddingRatio: config.paddingRatio,
     windowFrame: config.windowFrame,
     hasCaptions: hasAnyCaption,
+    layout: scene.layout,
   });
 
-  const { camera, cursor, keystrokeHud, caption } = motion;
+  const stageTransitionStyle = buildTransitionStageStyle(transition);
+
+  // Compute exact non-overlapping recording sequences so <OffthreadVideo> stays frame-locked
+  // even when interstitial title/outro scenes precede or split recording segments.
+  const recordingSequences = timeline.segments
+    .map((seg, idx) => {
+      if (seg.kind !== "recording" || seg.videoStartMs === null) {
+        return null;
+      }
+      const nextStart =
+        idx + 1 < timeline.segments.length
+          ? timeline.segments[idx + 1]!.outStartFrame
+          : timeline.totalFrames;
+      const durationInFrames = Math.max(1, nextStart - seg.outStartFrame);
+      const startFrom = Math.max(0, Math.round((seg.videoStartMs / 1000) * timeline.fps));
+      return {
+        id: seg.id,
+        from: seg.outStartFrame,
+        durationInFrames,
+        startFrom,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return (
     <AbsoluteFill
       style={{
-        background: theme.backgroundCss,
         position: "relative",
         overflow: "hidden",
       }}
     >
+      <AnimatedBackdrop theme={theme} frame={safeFrameIndex} fps={timeline.fps} />
       {audioUrl ? <Audio src={audioUrl} /> : null}
 
-      <div
-        style={{
-          position: "absolute",
-          left: layout.offsetX,
-          top: layout.offsetY,
-          width: layout.windowWidth,
-          height: layout.windowHeight,
-        }}
-      >
-        <WindowFrame
-          style={config.windowFrame}
-          width={layout.windowWidth}
-          height={layout.windowHeight}
-          titlebarHeight={layout.titlebarHeight}
-          borderRadiusPx={config.borderRadiusPx}
-          urlDisplay={windowUrlDisplay}
-          glowColor={theme.glowCss}
-        >
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              transformOrigin: "50% 50%",
-              transform: `translate(${camera.translateXRatio * 100}%, ${camera.translateYRatio * 100}%) scale(${camera.scale})`,
-              willChange: "transform",
-            }}
-          >
-            <OffthreadVideo
-              src={videoUrl}
-              muted
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                display: "block",
-              }}
-            />
-
-            <SyntheticCursor
-              cursor={cursor}
-              cameraScale={camera.scale}
-              sizePx={config.cursor.sizePx}
-              rippleColor={theme.rippleColor}
-            />
-          </div>
-
-          <KeystrokeHud
-            hud={keystrokeHud}
+      <AbsoluteFill style={stageTransitionStyle}>
+        {isInterstitial ? (
+          <KineticTitleScene
+            scene={scene}
             theme={theme}
-            compact={layout.canvasWidth <= 1080}
+            canvasWidth={layout.canvasWidth}
+            frame={safeFrameIndex}
+            fps={timeline.fps}
           />
-        </WindowFrame>
-      </div>
+        ) : (
+          <>
+            <SceneCopyOverlay
+              scene={scene}
+              copyRect={layout.copyRect}
+              theme={theme}
+              canvasWidth={layout.canvasWidth}
+            />
 
-      <CaptionBar
-        caption={caption}
+            <div
+              style={{
+                position: "absolute",
+                left: layout.offsetX,
+                top: layout.offsetY,
+                width: layout.windowWidth,
+                height: layout.windowHeight,
+                zIndex: 20,
+              }}
+            >
+              <WindowFrame
+                style={config.windowFrame}
+                width={layout.windowWidth}
+                height={layout.windowHeight}
+                titlebarHeight={layout.titlebarHeight}
+                borderRadiusPx={config.borderRadiusPx}
+                urlDisplay={windowUrlDisplay}
+                glowColor={theme.glowCss}
+                camera3d={camera3d}
+                sheen={config.camera3d.sheen}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    transformOrigin: "50% 50%",
+                    transform: `translate(${camera.translateXRatio * 100}%, ${camera.translateYRatio * 100}%) scale(${camera.scale})`,
+                    willChange: "transform",
+                  }}
+                >
+                  {recordingSequences.map((seq) => (
+                    <Sequence
+                      key={seq.id}
+                      from={seq.from}
+                      durationInFrames={seq.durationInFrames}
+                      layout="none"
+                    >
+                      <OffthreadVideo
+                        src={videoUrl}
+                        startFrom={seq.startFrom}
+                        muted
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                          display: "block",
+                        }}
+                      />
+                    </Sequence>
+                  ))}
+
+                  <FocusSpotlight
+                    spotlight={spotlight}
+                    width={layout.contentWidth}
+                    height={layout.contentHeight}
+                    accentColor={theme.accentColor}
+                  />
+
+                  <SyntheticCursor
+                    cursor={cursor}
+                    cameraScale={camera.scale}
+                    sizePx={config.cursor.sizePx}
+                    rippleColor={theme.rippleColor}
+                  />
+                </div>
+
+                <KeystrokeHud
+                  hud={keystrokeHud}
+                  theme={theme}
+                  compact={layout.canvasWidth <= 1080}
+                />
+              </WindowFrame>
+            </div>
+
+            {layout.layoutMode === "center" ? (
+              <CaptionBar
+                caption={caption}
+                theme={theme}
+                canvasWidth={layout.canvasWidth}
+              />
+            ) : null}
+          </>
+        )}
+      </AbsoluteFill>
+
+      <BrandWatermark
+        brand={config.brand}
         theme={theme}
         canvasWidth={layout.canvasWidth}
       />

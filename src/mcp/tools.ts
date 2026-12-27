@@ -14,13 +14,23 @@ import { discoverApp } from "../discover/index.js";
 import { probeMedia, recordFlow } from "../record/index.js";
 import {
   AudioModeSchema,
+  BgmConfigSchema,
+  BgmModeSchema,
+  BrandWatermarkConfigSchema,
+  Camera3DConfigSchema,
+  DEFAULT_CAMERA_3D_CONFIG,
+  DEFAULT_SPOTLIGHT_CONFIG,
+  RenderPacingSchema,
   RenderPresetSchema,
+  RenderStyleSchema,
+  SpotlightConfigSchema,
   StudioThemeSchema,
   TtsProviderNameSchema,
   WindowFrameStyleSchema,
   parsePlan,
   parseTelemetry,
 } from "../schema/index.js";
+import type { RenderConfig } from "../schema/index.js";
 import { renderStudioStill } from "../studio/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -56,6 +66,61 @@ function errorToolResult(err: unknown) {
         text: JSON.stringify({ ok: false, error: message }, null, 2),
       },
     ],
+  };
+}
+
+function resolveLaunchAwareRenderConfig(args: {
+  preset?: RenderConfig["preset"];
+  style?: RenderConfig["style"];
+  pacing?: RenderConfig["pacing"];
+  theme?: RenderConfig["theme"];
+  windowFrame?: RenderConfig["windowFrame"];
+  audio?: RenderConfig["audio"];
+  ttsProvider?: RenderConfig["ttsProvider"];
+  captions?: boolean;
+  keystrokes?: boolean;
+  windowUrl?: string;
+  camera3d?: boolean | Partial<RenderConfig["camera3d"]>;
+  spotlight?: boolean | Partial<RenderConfig["spotlight"]>;
+  brand?: Partial<RenderConfig["brand"]>;
+  bgm?: Partial<RenderConfig["bgm"]>;
+}): Partial<RenderConfig> {
+  const isLaunch = args.style === "launch";
+  const resolvedCamera3d =
+    typeof args.camera3d === "boolean"
+      ? { ...DEFAULT_CAMERA_3D_CONFIG, enabled: args.camera3d }
+      : args.camera3d !== undefined
+        ? { ...DEFAULT_CAMERA_3D_CONFIG, ...args.camera3d }
+        : isLaunch
+          ? { ...DEFAULT_CAMERA_3D_CONFIG, enabled: true }
+          : undefined;
+
+  const resolvedSpotlight =
+    typeof args.spotlight === "boolean"
+      ? { ...DEFAULT_SPOTLIGHT_CONFIG, enabled: args.spotlight }
+      : args.spotlight !== undefined
+        ? { ...DEFAULT_SPOTLIGHT_CONFIG, ...args.spotlight }
+        : isLaunch
+          ? { ...DEFAULT_SPOTLIGHT_CONFIG, enabled: true }
+          : undefined;
+
+  return {
+    preset: args.preset,
+    style: args.style,
+    pacing: args.pacing ?? (isLaunch ? "launch" : undefined),
+    theme: args.theme ?? (isLaunch ? "apple-clean" : undefined),
+    windowFrame:
+      args.windowFrame ??
+      (isLaunch ? (args.preset === "9:16" ? "iphone-dark" : "macos-light") : undefined),
+    audio: args.audio,
+    ttsProvider: args.ttsProvider,
+    captions: args.captions,
+    keystrokes: args.keystrokes,
+    windowUrl: args.windowUrl,
+    camera3d: resolvedCamera3d,
+    spotlight: resolvedSpotlight,
+    brand: args.brand ? BrandWatermarkConfigSchema.parse(args.brand) : undefined,
+    bgm: args.bgm ? BgmConfigSchema.parse(args.bgm) : undefined,
   };
 }
 
@@ -124,13 +189,22 @@ export function registerRollTapeTools(server: McpServer): void {
   // 2. plan_demo
   server.tool(
     "plan_demo",
-    "Generate a validated, editable rolltape.plan.json storyboard for a localhost web app (zero API keys required by default).",
+    "Generate a validated, editable rolltape.plan.json storyboard for a localhost web app. Supports studio (default) and launch (auto hook title, split layouts, macro spotlight, outro CTA) styles.",
     {
       url: z.string().url().describe("Target web app URL"),
       outPath: z.string().optional().describe("Where to save rolltape.plan.json"),
       projectDir: z.string().optional().describe("Optional project directory for README context"),
       goal: z.string().optional().describe("Optional narrative goal for the demo"),
       maxScenes: z.number().int().min(1).max(6).optional().describe("Max scenes (1-6)"),
+      style: RenderStyleSchema.optional().describe("studio | launch (adds hook title + outro CTA)"),
+      pacing: RenderPacingSchema.optional().describe("demo | launch"),
+      viewport: z
+        .object({
+          width: z.number().int().min(320).max(3840),
+          height: z.number().int().min(320).max(2160),
+        })
+        .optional()
+        .describe("Optional custom viewport (e.g. { width: 390, height: 844 } for 9:16 mobile)"),
       useAi: z.boolean().optional().describe("Opt-in LLM caption/order refinement if API key set"),
     },
     async (args) => {
@@ -141,6 +215,9 @@ export function registerRollTapeTools(server: McpServer): void {
           projectDir: args.projectDir,
           goal: args.goal,
           maxScenes: args.maxScenes,
+          style: args.style,
+          pacing: args.pacing ?? (args.style === "launch" ? "launch" : undefined),
+          viewport: args.viewport,
           useAi: args.useAi,
         });
         return jsonToolResult({
@@ -148,6 +225,8 @@ export function registerRollTapeTools(server: McpServer): void {
           planPath: res.planPath,
           discoveredElements: res.discoveredElements,
           aiRefined: res.aiRefined,
+          style: args.style ?? "studio",
+          pacing: args.pacing ?? (args.style === "launch" ? "launch" : "demo"),
           plan: res.plan,
         });
       } catch (err) {
@@ -205,44 +284,60 @@ export function registerRollTapeTools(server: McpServer): void {
   // 4. render_video
   server.tool(
     "render_video",
-    "Composite a recorded session into a 60fps Screen Studio MP4 (16:9, 1:1, 9:16) or 2-pass palette README GIF with smooth Bezier cursor, spring auto-zoom, macOS framing, captions, and procedural SFX.",
+    "Composite a recorded session into a 60fps Screen Studio or Launch Mode MP4 (16:9, 1:1, 9:16) or 2-pass palette README GIF with 3D perspective camera, focus spotlight, kinetic titles, iPhone/macOS frames, procedural SFX, and BGM ducking.",
     {
       sessionDir: z.string().describe("Session directory containing raw.mp4 and telemetry.json"),
       outPath: z.string().optional().describe("Destination MP4 or GIF file path"),
       preset: RenderPresetSchema.optional().describe("16:9 | 1:1 | 9:16 | gif"),
+      style: RenderStyleSchema.optional().describe("studio | launch"),
+      pacing: RenderPacingSchema.optional().describe("demo | launch"),
       theme: StudioThemeSchema.optional().describe(
-        "studio-dark | aurora | sunset | slate | minimal-light",
+        "studio-dark | aurora | sunset | slate | minimal-light | apple-clean | pastel-aurora | violet-glow",
       ),
       windowFrame: WindowFrameStyleSchema.optional().describe(
-        "macos-dark | macos-light | minimal | none",
+        "macos-dark | macos-light | minimal | none | iphone-dark | iphone-light",
       ),
       audio: AudioModeSchema.optional().describe("sfx | off | tts"),
       ttsProvider: TtsProviderNameSchema.optional().describe("silent | kokoro | edge-tts"),
       captions: z.boolean().optional().describe("Show animated scene captions"),
       keystrokes: z.boolean().optional().describe("Show keystroke pill HUD"),
       windowUrl: z.string().optional().describe("Custom URL string in macOS titlebar pill"),
+      camera3d: z
+        .union([z.boolean(), Camera3DConfigSchema.partial()])
+        .optional()
+        .describe("Enable/configure 3D perspective camera rig & specular glass sheen"),
+      spotlight: z
+        .union([z.boolean(), SpotlightConfigSchema.partial()])
+        .optional()
+        .describe("Enable/configure focus spotlight vignette & glowing accent rim"),
+      brand: BrandWatermarkConfigSchema.partial()
+        .optional()
+        .describe("Optional corner brand watermark ({ name, badge, position })"),
+      bgm: z
+        .object({
+          mode: BgmModeSchema.optional(),
+          path: z.string().trim().min(1).optional(),
+          volume: z.number().finite().min(0).max(1).optional(),
+          duckDb: z.number().finite().min(-24).max(0).optional(),
+        })
+        .optional()
+        .describe("Optional BGM bed ({ mode: 'off'|'auto'|'file', path, volume, duckDb })"),
     },
     async (args) => {
       try {
+        const config = resolveLaunchAwareRenderConfig(args);
         const res = await runRenderCommand({
           sessionDir: args.sessionDir,
           outPath: args.outPath,
-          config: {
-            preset: args.preset,
-            theme: args.theme,
-            windowFrame: args.windowFrame,
-            audio: args.audio,
-            ttsProvider: args.ttsProvider,
-            captions: args.captions,
-            keystrokes: args.keystrokes,
-            windowUrl: args.windowUrl,
-          },
+          config,
         });
 
         return jsonToolResult({
           ok: true,
           outputPath: res.render.outputPath,
           preset: res.render.preset,
+          style: config.style ?? "studio",
+          pacing: config.pacing ?? "demo",
           theme: res.render.theme,
           width: res.render.width,
           height: res.render.height,
@@ -260,7 +355,7 @@ export function registerRollTapeTools(server: McpServer): void {
   // 5. inspect_frame
   server.tool(
     "inspect_frame",
-    "Render or extract a PNG frame from a session or rendered video so the agent can visually inspect cursor alignment, spring zoom, macOS framing, and captions.",
+    "Render or extract a PNG frame from a session or rendered video so the agent can visually inspect cursor alignment, spring zoom, 3D tilt, focus spotlight, kinetic titles, and device chrome.",
     {
       sessionDir: z
         .string()
@@ -278,7 +373,20 @@ export function registerRollTapeTools(server: McpServer): void {
         .optional()
         .describe("Scene index (0-based) to inspect midpoint of when using sessionDir"),
       preset: RenderPresetSchema.optional().describe("Preset when rendering still from sessionDir"),
+      style: RenderStyleSchema.optional().describe("studio | launch when rendering still"),
       theme: StudioThemeSchema.optional().describe("Theme when rendering still from sessionDir"),
+      windowFrame: WindowFrameStyleSchema.optional().describe("Window/device chrome style"),
+      camera3d: z
+        .union([z.boolean(), Camera3DConfigSchema.partial()])
+        .optional()
+        .describe("Enable/configure 3D perspective camera rig"),
+      spotlight: z
+        .union([z.boolean(), SpotlightConfigSchema.partial()])
+        .optional()
+        .describe("Enable/configure focus spotlight overlay"),
+      brand: BrandWatermarkConfigSchema.partial()
+        .optional()
+        .describe("Optional corner brand watermark"),
       outPath: z.string().optional().describe("Optional path to persist the inspected PNG"),
     },
     async (args) => {
@@ -312,15 +420,22 @@ export function registerRollTapeTools(server: McpServer): void {
             targetMs = Math.round((scene.startMs + scene.endMs) / 2);
           }
 
+          const config = resolveLaunchAwareRenderConfig({
+            preset: args.preset ?? "16:9",
+            style: args.style,
+            theme: args.theme,
+            windowFrame: args.windowFrame,
+            camera3d: args.camera3d,
+            spotlight: args.spotlight,
+            brand: args.brand,
+          });
+
           const still = await renderStudioStill({
             rawVideoPath,
             telemetry,
             outputPath: targetPng,
             timestampMs: targetMs ?? 0,
-            config: {
-              preset: args.preset ?? "16:9",
-              theme: args.theme ?? "studio-dark",
-            },
+            config,
           });
 
           const pngBase64 = (await readFile(targetPng)).toString("base64");

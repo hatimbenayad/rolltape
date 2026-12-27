@@ -11,7 +11,12 @@ import {
   parseTelemetry,
   serializeStableJson,
 } from "../schema/index.js";
-import type { RenderConfig, RollTapePlan } from "../schema/index.js";
+import type {
+  RenderConfig,
+  RenderPacing,
+  RenderStyle,
+  RollTapePlan,
+} from "../schema/index.js";
 import { renderStudioVideo } from "../studio/index.js";
 import type { RenderVideoResult } from "../studio/index.js";
 import { CliArgError } from "./exit-codes.js";
@@ -23,6 +28,9 @@ export interface PlanCommandOptions {
   useAi?: boolean;
   goal?: string;
   maxScenes?: number;
+  style?: RenderStyle;
+  pacing?: RenderPacing;
+  viewport?: { width: number; height: number };
 }
 
 export interface PlanCommandResult {
@@ -42,6 +50,9 @@ export async function runPlanCommand(
     useAi: options.useAi,
     goal: options.goal,
     maxScenes: options.maxScenes,
+    style: options.style,
+    pacing: options.pacing,
+    viewport: options.viewport,
   });
 
   await mkdir(path.dirname(outPath), { recursive: true });
@@ -144,6 +155,7 @@ export interface FullPipelineOptions {
   projectDir?: string;
   useAi?: boolean;
   goal?: string;
+  viewport?: { width: number; height: number };
   config?: Partial<RenderConfig>;
   onStage?: (stage: "plan" | "record" | "audio" | "render", detail: string) => void;
   onRenderProgress?: (progress: number) => void;
@@ -156,6 +168,8 @@ export interface FullPipelineResult {
   telemetryPath: string;
   outputPath: string;
   preset: RenderConfig["preset"];
+  style: RenderConfig["style"];
+  pacing: RenderConfig["pacing"];
   theme: RenderConfig["theme"];
   width: number;
   height: number;
@@ -163,6 +177,7 @@ export interface FullPipelineResult {
   durationMs: number;
   fileSizeBytes: number;
   audioMode: RenderConfig["audio"];
+  bgmMode: RenderConfig["bgm"]["mode"];
   scenesCount: number;
   eventsCount: number;
 }
@@ -200,12 +215,19 @@ export async function runFullPipeline(
       );
     }
     options.onStage?.("plan", `Discovering ${options.url}`);
+    const defaultMobileViewport =
+      config.style === "launch" && config.preset === "9:16"
+        ? { width: 390, height: 844 }
+        : undefined;
     const planned = await runPlanCommand({
       url: options.url,
       outPath: path.join(workDir, "rolltape.plan.json"),
       projectDir: options.projectDir ?? process.cwd(),
       useAi: options.useAi,
       goal: options.goal,
+      style: config.style,
+      pacing: config.pacing,
+      viewport: options.viewport ?? defaultMobileViewport,
     });
     plan = planned.plan;
     planPath = planned.planPath;
@@ -245,6 +267,8 @@ export async function runFullPipeline(
     telemetryPath: recorded.telemetryPath,
     outputPath: rendered.outputPath,
     preset: rendered.preset,
+    style: config.style,
+    pacing: config.pacing,
     theme: rendered.theme,
     width: rendered.width,
     height: rendered.height,
@@ -252,6 +276,7 @@ export async function runFullPipeline(
     durationMs: rendered.durationMs,
     fileSizeBytes: rendered.fileSizeBytes,
     audioMode: audio.mode,
+    bgmMode: audio.bgmMode,
     scenesCount: recorded.telemetry.scenes.length,
     eventsCount: recorded.telemetry.events.length,
   };

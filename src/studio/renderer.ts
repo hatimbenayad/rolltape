@@ -169,7 +169,7 @@ export async function renderStudioVideo(
       width: presetSpec.width,
       height: presetSpec.height,
       fps: presetSpec.isGif ? presetSpec.gifFps : config.fps,
-      durationMs: telemetry.capture.durationMs,
+      durationMs: timeline.durationMs,
       fileSizeBytes: fileStats.size,
       probe,
     };
@@ -249,7 +249,11 @@ export async function renderStudioStill(
       height: presetSpec.height,
       frame: clampedFrame,
       tMs: frameState.tMs,
+      sceneKind: frameState.scene.kind,
+      sceneLayout: frameState.scene.layout,
       cameraScale: frameState.camera.scale,
+      camera3d: frameState.camera3d,
+      spotlightActive: frameState.spotlight.active,
       cursor: {
         x: frameState.cursor.x,
         y: frameState.cursor.y,

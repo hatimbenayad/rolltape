@@ -1,4 +1,4 @@
-import type { RenderConfig, RenderPreset } from "../schema/index.js";
+import type { RenderConfig, RenderPreset, SceneLayout } from "../schema/index.js";
 
 export interface PresetSpec {
   preset: RenderPreset;
@@ -54,9 +54,18 @@ export const RENDER_PRESETS: Record<RenderPreset, PresetSpec> = {
   },
 };
 
+export interface CopyRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  align: "left" | "right" | "center";
+}
+
 export interface WindowLayout {
   canvasWidth: number;
   canvasHeight: number;
+  layoutMode: SceneLayout;
   titlebarHeight: number;
   windowWidth: number;
   windowHeight: number;
@@ -64,11 +73,40 @@ export interface WindowLayout {
   contentHeight: number;
   offsetX: number;
   offsetY: number;
+  copyRect?: CopyRect;
 }
 
 export function getTitlebarHeight(style: RenderConfig["windowFrame"], canvasWidth: number): number {
-  if (style === "none" || style === "minimal") return 0;
+  if (
+    style === "none" ||
+    style === "minimal" ||
+    style === "iphone-dark" ||
+    style === "iphone-light"
+  ) {
+    return 0;
+  }
   return canvasWidth <= 1080 ? 28 : 36;
+}
+
+function fitViewportInBox(
+  availW: number,
+  availH: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): { contentWidth: number; contentHeight: number } {
+  const aspect = viewportWidth / Math.max(1, viewportHeight);
+  let contentW = Math.max(160, availW);
+  let contentH = contentW / aspect;
+
+  if (contentH > availH) {
+    contentH = Math.max(120, availH);
+    contentW = contentH * aspect;
+  }
+
+  return {
+    contentWidth: Math.round(contentW),
+    contentHeight: Math.round(contentH),
+  };
 }
 
 export function computeWindowLayout(params: {
@@ -78,14 +116,17 @@ export function computeWindowLayout(params: {
   paddingRatio: number;
   windowFrame: RenderConfig["windowFrame"];
   hasCaptions: boolean;
+  layout?: SceneLayout;
 }): WindowLayout {
   const spec = RENDER_PRESETS[params.preset];
   const { width: canvasWidth, height: canvasHeight } = spec;
+  const layoutMode: SceneLayout = params.layout ?? "center";
 
-  if (params.windowFrame === "none" && params.paddingRatio === 0) {
+  if (layoutMode === "center" && params.windowFrame === "none" && params.paddingRatio === 0) {
     return {
       canvasWidth,
       canvasHeight,
+      layoutMode,
       titlebarHeight: 0,
       windowWidth: canvasWidth,
       windowHeight: canvasHeight,
@@ -97,39 +138,158 @@ export function computeWindowLayout(params: {
   }
 
   const titlebarHeight = getTitlebarHeight(params.windowFrame, canvasWidth);
-  const padX = Math.round(canvasWidth * params.paddingRatio);
-  const padTop = Math.round(canvasHeight * params.paddingRatio);
+  const effectivePadRatio = Math.max(0.045, params.paddingRatio);
+  const padX = Math.round(canvasWidth * effectivePadRatio);
+  const padTop = Math.round(canvasHeight * effectivePadRatio);
+  const isPortrait = canvasHeight > canvasWidth;
+
+  // Portrait canvases stack copy vertically like headline-top so the window never squashes
+  const resolvedMode: SceneLayout =
+    isPortrait && (layoutMode === "split-left" || layoutMode === "split-right")
+      ? "headline-top"
+      : layoutMode;
+
+  if (resolvedMode === "split-left" || resolvedMode === "split-right") {
+    const gapX = Math.round(canvasWidth * 0.036);
+    const innerW = Math.max(400, canvasWidth - padX * 2 - gapX);
+    const copyWidth = Math.round(innerW * 0.34);
+    const availWinW = Math.max(240, innerW - copyWidth);
+    const availWinH = Math.max(180, canvasHeight - padTop * 2 - titlebarHeight);
+
+    const { contentWidth, contentHeight } = fitViewportInBox(
+      availWinW,
+      availWinH,
+      params.viewportWidth,
+      params.viewportHeight,
+    );
+    const windowWidth = contentWidth;
+    const windowHeight = contentHeight + titlebarHeight;
+    const offsetY = Math.round((canvasHeight - windowHeight) / 2);
+
+    if (resolvedMode === "split-left") {
+      const copyRect: CopyRect = {
+        x: padX,
+        y: offsetY,
+        width: copyWidth,
+        height: windowHeight,
+        align: "left",
+      };
+      const remainingX = padX + copyWidth + gapX;
+      const offsetX = remainingX + Math.round(Math.max(0, availWinW - windowWidth) / 2);
+      return {
+        canvasWidth,
+        canvasHeight,
+        layoutMode: resolvedMode,
+        titlebarHeight,
+        windowWidth,
+        windowHeight,
+        contentWidth,
+        contentHeight,
+        offsetX,
+        offsetY,
+        copyRect,
+      };
+    }
+
+    // split-right: app on left, editorial copy on right
+    const offsetX = padX + Math.round(Math.max(0, availWinW - windowWidth) / 2);
+    const copyX = padX + availWinW + gapX;
+    const copyRect: CopyRect = {
+      x: copyX,
+      y: offsetY,
+      width: Math.max(180, canvasWidth - copyX - padX),
+      height: windowHeight,
+      align: "left",
+    };
+    return {
+      canvasWidth,
+      canvasHeight,
+      layoutMode: resolvedMode,
+      titlebarHeight,
+      windowWidth,
+      windowHeight,
+      contentWidth,
+      contentHeight,
+      offsetX,
+      offsetY,
+      copyRect,
+    };
+  }
+
+  if (resolvedMode === "headline-top") {
+    const headerTop = Math.round(canvasHeight * (isPortrait ? 0.065 : 0.055));
+    const headerHeight = Math.round(canvasHeight * (isPortrait ? 0.145 : 0.165));
+    const copyRect: CopyRect = {
+      x: padX,
+      y: headerTop,
+      width: canvasWidth - padX * 2,
+      height: headerHeight,
+      align: "center",
+    };
+
+    const windowTopStart = headerTop + headerHeight + Math.round(canvasHeight * 0.015);
+    const padBottom = Math.round(canvasHeight * Math.max(0.04, params.paddingRatio * 0.8));
+    const availW = Math.max(220, canvasWidth - padX * 2);
+    const availH = Math.max(160, canvasHeight - windowTopStart - padBottom - titlebarHeight);
+
+    const { contentWidth, contentHeight } = fitViewportInBox(
+      availW,
+      availH,
+      params.viewportWidth,
+      params.viewportHeight,
+    );
+    const windowWidth = contentWidth;
+    const windowHeight = contentHeight + titlebarHeight;
+    const offsetX = Math.round((canvasWidth - windowWidth) / 2);
+    const offsetY =
+      windowTopStart +
+      Math.round(Math.max(0, canvasHeight - windowTopStart - padBottom - windowHeight) / 2);
+
+    return {
+      canvasWidth,
+      canvasHeight,
+      layoutMode: resolvedMode,
+      titlebarHeight,
+      windowWidth,
+      windowHeight,
+      contentWidth,
+      contentHeight,
+      offsetX,
+      offsetY,
+      copyRect,
+    };
+  }
+
+  // Default "center" layout
+  const centerPadX = Math.round(canvasWidth * params.paddingRatio);
+  const centerPadTop = Math.round(canvasHeight * params.paddingRatio);
   const padBottom = Math.round(
     canvasHeight * params.paddingRatio + (params.hasCaptions ? spec.captionZonePx * 0.65 : 0),
   );
 
-  const availW = Math.max(200, canvasWidth - padX * 2);
-  const availH = Math.max(160, canvasHeight - padTop - padBottom - titlebarHeight);
+  const availW = Math.max(200, canvasWidth - centerPadX * 2);
+  const availH = Math.max(160, canvasHeight - centerPadTop - padBottom - titlebarHeight);
 
-  const aspect = params.viewportWidth / Math.max(1, params.viewportHeight);
-  let contentW = availW;
-  let contentH = contentW / aspect;
-
-  if (contentH > availH) {
-    contentH = availH;
-    contentW = contentH * aspect;
-  }
-
-  const contentWidth = Math.round(contentW);
-  const contentHeight = Math.round(contentH);
+  const { contentWidth, contentHeight } = fitViewportInBox(
+    availW,
+    availH,
+    params.viewportWidth,
+    params.viewportHeight,
+  );
   const windowWidth = contentWidth;
   const windowHeight = contentHeight + titlebarHeight;
 
   const offsetX = Math.round((canvasWidth - windowWidth) / 2);
   const verticalSpace = canvasHeight - (params.hasCaptions ? spec.captionZonePx * 0.5 : 0);
   const offsetY = Math.max(
-    Math.round(padTop * 0.6),
+    Math.round(centerPadTop * 0.6),
     Math.round((verticalSpace - windowHeight) / 2),
   );
 
   return {
     canvasWidth,
     canvasHeight,
+    layoutMode: "center",
     titlebarHeight,
     windowWidth,
     windowHeight,

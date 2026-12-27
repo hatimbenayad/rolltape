@@ -3,7 +3,14 @@ import {
   SCHEMA_VERSION,
   parsePlan,
 } from "../schema/index.js";
-import type { PlanScene, PlanStep, RollTapePlan } from "../schema/index.js";
+import type {
+  PlanScene,
+  PlanStep,
+  RenderPacing,
+  RenderStyle,
+  RollTapePlan,
+  SceneTransition,
+} from "../schema/index.js";
 import type {
   DiscoveredElement,
   DiscoveryResult,
@@ -143,11 +150,100 @@ function buildIntroCaption(discovery: DiscoveryResult): string {
   return `Meet ${name}`;
 }
 
+export function extractAppName(discovery: DiscoveryResult): string {
+  const raw = discovery.projectContext?.name || discovery.title || "Your App";
+  const split = raw.split(/\s+[—–|\-:]\s+/)[0]?.trim();
+  if (split && split.length >= 2 && split.length <= 32) {
+    return split;
+  }
+  return raw.slice(0, 32).trim() || "Your App";
+}
+
+function extractShortTagline(discovery: DiscoveryResult): string | undefined {
+  const raw =
+    discovery.description ||
+    discovery.projectContext?.description ||
+    discovery.projectContext?.readmeSummary ||
+    discovery.headings[0];
+  if (!raw) return undefined;
+  return raw.length > 84 ? `${raw.slice(0, 81).trimEnd()}...` : raw;
+}
+
+export interface BuildPlanOptions {
+  maxScenes?: number;
+  goal?: string;
+  style?: RenderStyle;
+  pacing?: RenderPacing;
+}
+
+export interface PacingProfile {
+  pacing: RenderPacing;
+  introWaitMs: number;
+  hoverDurationMs: number;
+  clickSettleMs: number;
+  inputClickSettleMs: number;
+  typeDelayMs: number;
+  typeSettleMs: number;
+  pressSettleMs: number;
+  exploreSettleMs: number;
+  scrollSettleMs: number;
+  ctaZoom: number;
+  inputZoom: number;
+  exploreZoom: number;
+  spotlightHero: boolean;
+  transitions: readonly [SceneTransition, SceneTransition, SceneTransition];
+}
+
+export const PACING_PROFILES: Record<RenderPacing, PacingProfile> = {
+  demo: {
+    pacing: "demo",
+    introWaitMs: 750,
+    hoverDurationMs: 420,
+    clickSettleMs: 450,
+    inputClickSettleMs: 250,
+    typeDelayMs: 45,
+    typeSettleMs: 350,
+    pressSettleMs: 500,
+    exploreSettleMs: 500,
+    scrollSettleMs: 550,
+    ctaZoom: 1.6,
+    inputZoom: 1.7,
+    exploreZoom: 1.55,
+    spotlightHero: false,
+    transitions: ["none", "none", "none"],
+  },
+  launch: {
+    pacing: "launch",
+    introWaitMs: 360,
+    hoverDurationMs: 240,
+    clickSettleMs: 280,
+    inputClickSettleMs: 160,
+    typeDelayMs: 26,
+    typeSettleMs: 220,
+    pressSettleMs: 320,
+    exploreSettleMs: 300,
+    scrollSettleMs: 320,
+    ctaZoom: 2.25,
+    inputZoom: 2.45,
+    exploreZoom: 1.85,
+    spotlightHero: true,
+    transitions: ["blur-zoom", "whip-left", "whip-up"],
+  },
+};
+
+export function getPacingProfile(pacing: RenderPacing): PacingProfile {
+  return PACING_PROFILES[pacing];
+}
+
 export function buildDeterministicPlan(
   discovery: DiscoveryResult,
-  options: { maxScenes?: number; goal?: string } = {},
+  options: BuildPlanOptions = {},
 ): RollTapePlan {
-  const maxScenes = Math.max(1, Math.min(6, options.maxScenes ?? 4));
+  const style: RenderStyle = options.style ?? "studio";
+  const isLaunch = style === "launch";
+  const effectivePacing: RenderPacing = options.pacing ?? (isLaunch ? "launch" : "demo");
+  const pace = getPacingProfile(effectivePacing);
+  const maxRecordingScenes = Math.max(1, Math.min(6, options.maxScenes ?? (isLaunch ? 3 : 4)));
   const safeElements = discovery.elements
     .filter((el) => !el.isDestructive && el.salience > 0)
     .sort((a, b) => b.salience - a.salience || a.selector.localeCompare(b.selector));
@@ -161,31 +257,39 @@ export function buildDeterministicPlan(
     return found;
   };
 
-  const scenes: PlanScene[] = [];
+  const recordingScenes: PlanScene[] = [];
 
   // Scene 1: Establishing overview
-  const introSteps: PlanStep[] = [{ action: "wait", ms: 750 }];
+  const introSteps: PlanStep[] = [{ action: "wait", ms: pace.introWaitMs }];
   const heroHover = safeElements.find((el) => el.inViewport && (el.category === "cta" || el.category === "tab"));
   if (heroHover) {
     introSteps.push({
       action: "hover",
       selector: heroHover.selector,
       label: heroHover.label,
-      durationMs: 420,
+      durationMs: pace.hoverDurationMs,
     });
   }
 
-  scenes.push({
+  const appName = extractAppName(discovery);
+  const tagline = extractShortTagline(discovery);
+
+  recordingScenes.push({
     id: "scene-1-overview",
+    kind: "recording",
+    layout: "center",
+    transition: pace.transitions[0],
     title: "Overview",
+    headline: isLaunch ? `Meet ${appName}` : undefined,
+    accentWord: isLaunch ? appName : undefined,
     caption: buildIntroCaption(discovery),
     narration: buildIntroCaption(discovery),
-    camera: { defaultZoom: 1.0, focusZoom: 1.45 },
+    camera: { defaultZoom: 1.0, focusZoom: isLaunch ? 1.65 : 1.45 },
     steps: introSteps,
   });
 
   // Scene 2: Primary interaction (input or top CTA)
-  if (scenes.length < maxScenes) {
+  if (recordingScenes.length < maxRecordingScenes) {
     const primaryInput = pickNext((el) => el.category === "input" && el.inViewport);
     const primaryCta = pickNext((el) => el.category === "cta" || el.category === "tab");
 
@@ -198,8 +302,9 @@ export function buildDeterministicPlan(
         action: "click",
         selector: primaryCta.selector,
         label: primaryCta.label,
-        zoom: 1.6,
-        settleMs: 450,
+        zoom: pace.ctaZoom,
+        spotlight: pace.spotlightHero ? true : undefined,
+        settleMs: pace.clickSettleMs,
       });
       interactTitle = primaryCta.label;
       interactCaption = `Jump right into ${primaryCta.label}.`;
@@ -211,23 +316,25 @@ export function buildDeterministicPlan(
         action: "click",
         selector: primaryInput.selector,
         label: primaryInput.label,
-        zoom: 1.7,
-        settleMs: 250,
+        zoom: pace.inputZoom,
+        spotlight: pace.spotlightHero ? true : undefined,
+        settleMs: pace.inputClickSettleMs,
       });
       interactSteps.push({
         action: "type",
         selector: primaryInput.selector,
         text: sampleText,
-        delayMs: 45,
+        delayMs: pace.typeDelayMs,
         clear: false,
-        zoom: 1.7,
-        settleMs: 350,
+        zoom: pace.inputZoom,
+        spotlight: pace.spotlightHero ? true : undefined,
+        settleMs: pace.typeSettleMs,
       });
       interactSteps.push({
         action: "press",
         key: "Enter",
         modifiers: [],
-        settleMs: 500,
+        settleMs: pace.pressSettleMs,
       });
       if (!primaryCta) {
         interactTitle = primaryInput.label || "Quick Input";
@@ -236,12 +343,17 @@ export function buildDeterministicPlan(
     }
 
     if (interactSteps.length > 0) {
-      scenes.push({
+      recordingScenes.push({
         id: "scene-2-workflow",
+        kind: "recording",
+        layout: isLaunch ? "headline-top" : "center",
+        transition: pace.transitions[1],
         title: interactTitle,
+        headline: isLaunch ? `Instant ${interactTitle}` : undefined,
+        accentWord: isLaunch ? interactTitle : undefined,
         caption: interactCaption,
         narration: interactCaption,
-        camera: { defaultZoom: 1.0, focusZoom: 1.65 },
+        camera: { defaultZoom: 1.0, focusZoom: pace.ctaZoom },
         steps: interactSteps,
       });
     }
@@ -249,7 +361,7 @@ export function buildDeterministicPlan(
 
   // Scene 3: Explore secondary view / tab / toggle / scroll
   let didScroll = false;
-  if (scenes.length < maxScenes) {
+  if (recordingScenes.length < maxRecordingScenes) {
     const secondary = pickNext(
       (el) => el.category === "tab" || el.category === "nav" || el.category === "toggle" || el.category === "cta",
     );
@@ -262,8 +374,9 @@ export function buildDeterministicPlan(
         action: "click",
         selector: secondary.selector,
         label: secondary.label,
-        zoom: 1.55,
-        settleMs: 500,
+        zoom: pace.exploreZoom,
+        spotlight: pace.spotlightHero ? true : undefined,
+        settleMs: pace.exploreSettleMs,
       });
       exploreTitle = secondary.label;
       exploreCaption = `Switch cleanly to ${secondary.label}.`;
@@ -276,25 +389,30 @@ export function buildDeterministicPlan(
         deltaX: 0,
         deltaY: scrollDelta,
         smooth: true,
-        settleMs: 550,
+        settleMs: pace.scrollSettleMs,
       });
       didScroll = true;
     }
 
     if (exploreSteps.length > 0) {
-      scenes.push({
+      recordingScenes.push({
         id: "scene-3-explore",
+        kind: "recording",
+        layout: isLaunch ? "split-left" : "center",
+        transition: pace.transitions[2],
         title: exploreTitle,
+        headline: isLaunch ? `Live ${exploreTitle}` : undefined,
+        accentWord: isLaunch ? exploreTitle : undefined,
         caption: exploreCaption,
         narration: exploreCaption,
-        camera: { defaultZoom: 1.0, focusZoom: 1.55 },
+        camera: { defaultZoom: 1.0, focusZoom: pace.exploreZoom },
         steps: exploreSteps,
       });
     }
   }
 
-  // Scene 4: Outro settle
-  if (scenes.length < maxScenes && (didScroll || scenes.length >= 2)) {
+  // Studio-style outro settle (launch style uses kinetic CTA outro card instead)
+  if (!isLaunch && recordingScenes.length < maxRecordingScenes && (didScroll || recordingScenes.length >= 2)) {
     const outroSteps: PlanStep[] = [];
     if (didScroll) {
       outroSteps.push({
@@ -308,8 +426,11 @@ export function buildDeterministicPlan(
     outroSteps.push({ action: "wait", ms: 750 });
 
     const appTitle = discovery.title || discovery.projectContext?.name || "your workspace";
-    scenes.push({
+    recordingScenes.push({
       id: "scene-4-outro",
+      kind: "recording",
+      layout: "center",
+      transition: "none",
       title: "Ready to Ship",
       caption: `Built for speed — ${appTitle}.`,
       narration: `Built for speed with ${appTitle}.`,
@@ -317,6 +438,41 @@ export function buildDeterministicPlan(
       steps: outroSteps,
     });
   }
+
+  const scenes: PlanScene[] = isLaunch
+    ? [
+        {
+          id: "scene-0-hook",
+          kind: "title",
+          layout: "center",
+          transition: "none",
+          title: `Introducing ${appName}`,
+          headline: `Introducing ${appName}`,
+          accentWord: appName,
+          subtitle: tagline,
+          titleAnimation: "caret-type",
+          durationMs: 1800,
+          camera: { defaultZoom: 1.0, focusZoom: 1.0 },
+          steps: [],
+        },
+        ...recordingScenes,
+        {
+          id: "scene-outro-cta",
+          kind: "outro",
+          layout: "center",
+          transition: "fade",
+          title: `Try ${appName}`,
+          headline: `Built for speed with ${appName}`,
+          accentWord: appName,
+          subtitle: tagline,
+          ctaLabel: `Launch ${appName}`,
+          titleAnimation: "blur-reveal",
+          durationMs: 2000,
+          camera: { defaultZoom: 1.0, focusZoom: 1.0 },
+          steps: [],
+        },
+      ]
+    : recordingScenes;
 
   return parsePlan({
     version: SCHEMA_VERSION,
