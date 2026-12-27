@@ -67,7 +67,14 @@ export interface WindowLayout {
 }
 
 export function getTitlebarHeight(style: RenderConfig["windowFrame"], canvasWidth: number): number {
-  if (style === "none" || style === "minimal") return 0;
+  if (
+    style === "none" ||
+    style === "minimal" ||
+    style === "iphone-dark" ||
+    style === "iphone-light"
+  ) {
+    return 0;
+  }
   return canvasWidth <= 1080 ? 28 : 36;
 }
 

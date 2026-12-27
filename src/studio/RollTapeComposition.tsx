@@ -35,7 +35,7 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
     hasCaptions: hasAnyCaption,
   });
 
-  const { camera, cursor, keystrokeHud, caption, scene } = motion;
+  const { camera, camera3d, cursor, keystrokeHud, caption, scene } = motion;
   const isInterstitial = scene.kind === "title" || scene.kind === "outro";
 
   return (
@@ -75,6 +75,8 @@ export const RollTapeComposition: React.FC<RollTapeCompositionProps> = ({
               borderRadiusPx={config.borderRadiusPx}
               urlDisplay={windowUrlDisplay}
               glowColor={theme.glowCss}
+              camera3d={camera3d}
+              sheen={config.camera3d.sheen}
             >
               <div
                 style={{
