@@ -1,0 +1,25 @@
+name: Bug Report
+description: Report a defect in rolltape discovery, recording, motion physics, rendering, CLI, or MCP server.
+labels: ["type:fix"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps / Command
+      placeholder: "npx rolltape http://localhost:3000 --preset 16:9"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `npx rolltape doctor --json`
+      render: json
+    validations:
+      required: false
