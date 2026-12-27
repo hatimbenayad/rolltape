@@ -114,3 +114,23 @@ Transport: `stdio` via `@modelcontextprotocol/sdk`. Strictly zero non-protocol w
    - `1:1`: `1080x1080`, `60fps`, H.264 MP4.
    - `9:16`: `1080x1920`, `60fps`, H.264 MP4.
    - `gif`: `960px` wide (configurable), `20–24fps`, 2-pass FFmpeg `palettegen`/`paletteuse` with Floyd-Steinberg dithering for crisp UI text and small GitHub README file size (`< 8 MB` target for 12s clip).
+
+
+---
+
+## 7. `v0.2.0` Extension — Launch Video Engine (`--style launch`)
+
+While `--style studio` (default) delivers clean Screen Studio walkthroughs for PRs and docs, `--style launch` elevates any live `localhost` app into a fast-paced, agency-grade SaaS launch trailer with zero manual keyframes.
+
+### 7.1 Launch Mode CLI & MCP Controls
+| Flag / Parameter | Values / Default | Purpose |
+| :--- | :--- | :--- |
+| `--style <style>` | `studio` (default), `launch` | Switches between classic Screen Studio framing and kinetic launch choreography (hook/beat/outro cards + 3D camera + transitions). |
+| `--pacing <pacing>` | `demo` (default), `launch` | `launch` accelerates springs (`stiffness: 210, damping: 24`), cursor travel (`180–420ms`), and step settle cadence (1.5–2.5s cuts). |
+| `--theme <theme>` | Adds `apple-clean`, `pastel-aurora`, `violet-glow` | Bright airy Apple/Linear/Framer-inspired living backdrops alongside dark studio themes. |
+| `--window-frame <frame>` | Adds `iphone-dark`, `iphone-light` | Titanium iPhone bezel with Dynamic Island for `9:16` vertical social reels. |
+| `--camera-3d / --no-camera-3d` | Enabled automatically in `launch` style | Spring-driven CSS 3D perspective sweeps, click micro-tilts, and glass bezel light-sheen. |
+| `--spotlight / --no-spotlight` | Enabled automatically in `launch` style | Soft dimmed vignette + glowing accent rim focusing attention on active macro-zoom targets (`up to 3.2x`). |
+| `--brand <name>` | Optional | Subtle corner brand watermark badge matching theme contrast. |
+| `--bgm <mode\|path>` | `off` (default), `auto`, or `<path.mp3\|.wav>` | Optional background music bed (`auto` = zero-asset procedural ambient pulse) with smooth fades & auto-ducking. |
+| `--viewport <WxH>` | `1440x900` default (optional `1920x1080`) | Higher logical capture resolution for ultra-crisp macro zoom (`2.4x–3.0x`). |

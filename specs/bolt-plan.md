@@ -67,3 +67,32 @@
   - Launch-grade `README.md`, `llms.txt`, `SECURITY.md`, `CONTRIBUTING.md`, Issue/PR templates, and `CHANGELOG.md`.
   - Release branch `release/v0.1.0` -> PR to `main`.
 - **Gate:** **HUMAN VERIFICATION GATE #2** — Pause before merging `release/v0.1.0` into `main`, tagging `v0.1.0`, creating the GitHub Release, and opening the back-merge PR `main` -> `develop`.
+
+
+---
+
+## `v0.2.0` Release — Launch Video Engine (Milestone #4, 20 Atomic PRs)
+
+### Bolt 8 — Launch Specs & Schema Contracts
+- **Issues:** `#33` (`U13`), `#34` (`U14`), `#35` (`U15`)
+- **Outcome:** Updated `/specs` and backward-compatible Zod schemas for multi-kind scenes, layouts, transitions, 3D camera, spotlight, bright themes, iPhone frames, brand watermark, and BGM.
+
+### Bolt 9 — Launch Discovery & Storyboard Choreography
+- **Issues:** `#36` (`U16`), `#37` (`U17`)
+- **Outcome:** Zero-config `--style launch` & `--pacing launch` storyboarder auto-generating opening hook title, varied layouts, macro spotlight hints, transitions, and CTA outro.
+
+### Bolt 10 — Pure 3D Camera, Spotlight & Transition Physics
+- **Issues:** `#38` (`U18`), `#39` (`U19`), `#40` (`U20`), `#41` (`U21`)
+- **Outcome:** Deterministic 60fps 3D spring rig, spotlight target bounds, whip-blur transitions, and unified multi-kind `MotionTimeline` with exact `videoTimeMs` alignment.
+
+### Bolt 11 — Remotion Launch Compositor Visuals
+- **Issues:** `#42` (`U22`), `#43` (`U23`), `#44` (`U24`), `#45` (`U25`), `#46` (`U26`)
+- **Outcome:** Animated living backdrops, bright Apple/pastel themes, `KineticTitleScene`, 3D `WindowFrame` + iPhone 16 Pro chrome, SVG focus spotlight, corner watermark, split/headline-top layouts, and whip-blur transitions.
+
+### Bolt 12 — Launch Audio Engine
+- **Issues:** `#47` (`U27`), `#48` (`U28`)
+- **Outcome:** Procedural transition whip-whoosh & title-pop SFX plus `--bgm file|auto|off` with procedural ambient pulse synth and automatic ducking.
+
+### Bolt 13 — CLI, MCP, Skill & Self-Recorded `v0.2.0` Launch Trailer
+- **Issues:** `#49` (`U29`), `#50` (`U30`), `#51` (`U31`), `#52` (`U32`)
+- **Outcome:** Full Launch Mode exposure across CLI, MCP, and `SKILL.md`, self-recorded `16:9` + `9:16` + GIF launch showcase, visual QA stills, and readiness for `release/v0.2.0` -> `main`.

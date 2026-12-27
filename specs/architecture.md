@@ -251,3 +251,30 @@ Playwright's built-in `recordVideo` outputs variable-frame-rate WebM whose conta
 | `1:1` | `1080x1080` | `60` | MP4 (H.264 + AAC) | Centered square showcase |
 | `9:16` | `1080x1920` | `60` | MP4 (H.264 + AAC) | Vertical card + prominent caption zone |
 | `gif` | `960x540` | `20` | GIF (2-pass palette) | Compact README-ready loop |
+
+
+---
+
+## 6. `v0.2.0` Architecture — Launch Video Engine
+
+All `v0.2.0` schema extensions are **100% additive and backward-compatible** with `v1.0` `rolltape.plan.json` and `telemetry.json` files.
+
+### 6.1 Multi-Kind Scene Timeline & `videoTimeMs` Alignment
+Launch plans interleave synthetic kinetic cards (`kind: "title"` / `kind: "outro"`) with recorded browser scenes (`kind: "recording"`):
+- `src/record/` executes ONLY `"recording"` scenes in Playwright, producing `raw.mp4` + `telemetry.json` (preserving scene metadata for interstitial `"title"` / `"outro"` entries via `plan.scenes` or `telemetry.scenes`).
+- `src/motion/timeline.ts` stitches `"title"`, `"recording"`, and `"outro"` scenes into one unified `MotionTimeline`:
+  - Each `MotionFrame` carries `sceneKind`, `sceneLayout`, `titleState`, `camera3d`, `spotlight`, `transition`, and `videoTimeMs` (mapping exact source frame offset into `<OffthreadVideo>` so interstitial cards never consume recorded video footage).
+
+### 6.2 Pure 3D Spring Camera Rig (`src/motion/camera3d.ts`)
+- Pure TypeScript 2nd-order spring integration over `rotateXDeg`, `rotateYDeg`, `rotateZDeg`, and `sheenPos` (`[0..1]`):
+  - Entrance sweep (`entrancePitchDeg`, `entranceYawDeg`) settles smoothly to `0°` over ~900ms.
+  - Active clicks/inputs induce subtle proportional tilt (`±clickTiltDeg`) toward the clicked hemisphere (`(normX - 0.5)` and `(0.5 - normY)`).
+  - Rendered via CSS `perspective(${perspectivePx}px) rotateX(...) rotateY(...) rotateZ(...)` around the `WindowFrame` container — zero WebGL flake, 100% pixel-locked cursor inside the window!
+
+### 6.3 Focus Spotlight & Directional Whip Transitions
+- **Spotlight (`src/motion/spotlight-engine.ts`):** Normalizes active `targetBox` to `[0..1]`, fades opacity smoothly (`180ms` in / `240ms` out), and renders as an SVG even-odd mask inside `WindowFrame` (keeping `targetBox` razor sharp while dimming surrounding UI by `dimOpacity`).
+- **Transitions (`src/motion/transitions.ts`):** Evaluates a symmetric 320ms bell-curved blur + spring slide/scale envelope across scene seams (`whip-left`, `whip-up`, `blur-zoom`, `fade`) and emits `TransitionImpulse[]` for `src/audio/` whip-whoosh SFX.
+
+### 6.4 Living Backdrops & Auto-Ducked BGM
+- **Living Backdrops (`src/studio/components/AnimatedBackdrop.tsx`):** Deterministic `sin/cos(2π * frame / cycleFrames)` orbital mesh blobs + optional soft vertical light-curtain bars — 100% seek-safe and visually alive at 60fps.
+- **BGM Bed (`src/audio/bgm.ts`):** Supports user audio files (decoded via FFmpeg to 48kHz stereo PCM and seamlessly looped) OR `--bgm auto` (pure TypeScript deterministic warm ambient synth-pulse chord bed), smoothly faded in/out and dynamically ducked (`-5dB` under SFX, `-10dB` under TTS).
