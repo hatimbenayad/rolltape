@@ -215,3 +215,121 @@ describe("RenderConfigSchema", () => {
     expect(badCursor.success).toBe(false);
   });
 });
+
+describe("U14 Launch Plan & Telemetry schema extensions", () => {
+  it("supports title/outro scenes without steps, layouts, transitions, spotlight, and macro zoom up to 3.2", () => {
+    const launchPlan = parsePlan({
+      version: SCHEMA_VERSION,
+      meta: { title: "PulseBoard Launch", url: "http://localhost:3000" },
+      scenes: [
+        {
+          id: "hook",
+          kind: "title",
+          title: "Intro Hook",
+          headline: "Introducing PulseBoard",
+          accentWord: "PulseBoard",
+          titleAnimation: "caret-type",
+          durationMs: 1800,
+          transition: "blur-zoom",
+        },
+        {
+          id: "hero-action",
+          kind: "recording",
+          layout: "split-left",
+          transition: "whip-left",
+          title: "Create Task",
+          headline: "Ship in one click",
+          camera: { defaultZoom: 1.0, focusZoom: 2.6 },
+          steps: [
+            {
+              action: "click",
+              selector: '[data-testid="new-task"]',
+              zoom: 3.2,
+              spotlight: true,
+            },
+          ],
+        },
+        {
+          id: "outro",
+          kind: "outro",
+          title: "Call to Action",
+          headline: "Try PulseBoard today",
+          ctaLabel: "npx rolltape",
+          titleAnimation: "blur-reveal",
+          durationMs: 2000,
+          transition: "fade",
+        },
+      ],
+    });
+
+    expect(launchPlan.scenes[0]).toMatchObject({
+      kind: "title",
+      steps: [],
+      titleAnimation: "caret-type",
+      transition: "blur-zoom",
+    });
+    expect(launchPlan.scenes[1]).toMatchObject({
+      kind: "recording",
+      layout: "split-left",
+      transition: "whip-left",
+    });
+    expect(launchPlan.scenes[2]).toMatchObject({
+      kind: "outro",
+      ctaLabel: "npx rolltape",
+      steps: [],
+    });
+  });
+
+  it("rejects empty steps on recording scenes and zoom above 3.2", () => {
+    const emptyRecording = safeParsePlan({
+      version: SCHEMA_VERSION,
+      meta: { title: "Bad", url: "http://localhost:3000" },
+      scenes: [{ id: "s1", kind: "recording", title: "Empty", steps: [] }],
+    });
+    expect(emptyRecording.success).toBe(false);
+
+    const tooZoomed = safeParsePlan({
+      version: SCHEMA_VERSION,
+      meta: { title: "Too Zoomed", url: "http://localhost:3000" },
+      scenes: [
+        {
+          id: "s1",
+          title: "Zoom",
+          steps: [{ action: "click", selector: "#cta", zoom: 3.5 }],
+        },
+      ],
+    });
+    expect(tooZoomed.success).toBe(false);
+  });
+
+  it("accepts launch scene metadata and spotlight flags on telemetry", () => {
+    const telemetry = parseTelemetry({
+      ...validTelemetryFixture,
+      scenes: [
+        {
+          id: "hook",
+          kind: "title",
+          title: "Intro",
+          headline: "Introducing PulseBoard",
+          accentWord: "PulseBoard",
+          transition: "whip-up",
+          durationMs: 1800,
+          startMs: 0,
+          endMs: 0,
+        },
+      ],
+      events: [
+        {
+          type: "click",
+          tMs: 500,
+          x: 600,
+          y: 300,
+          zoomHint: 2.8,
+          spotlight: true,
+        },
+      ],
+    });
+    expect(telemetry.scenes[0]?.kind).toBe("title");
+    expect(telemetry.events[0]).toMatchObject({ type: "click", zoomHint: 2.8, spotlight: true });
+  });
+});

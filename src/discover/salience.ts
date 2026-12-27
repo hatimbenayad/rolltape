@@ -177,6 +177,9 @@ export function buildDeterministicPlan(
 
   scenes.push({
     id: "scene-1-overview",
+    kind: "recording",
+    layout: "center",
+    transition: "none",
     title: "Overview",
     caption: buildIntroCaption(discovery),
     narration: buildIntroCaption(discovery),
@@ -238,6 +241,9 @@ export function buildDeterministicPlan(
     if (interactSteps.length > 0) {
       scenes.push({
         id: "scene-2-workflow",
+        kind: "recording",
+        layout: "center",
+        transition: "none",
         title: interactTitle,
         caption: interactCaption,
         narration: interactCaption,
@@ -284,6 +290,9 @@ export function buildDeterministicPlan(
     if (exploreSteps.length > 0) {
       scenes.push({
         id: "scene-3-explore",
+        kind: "recording",
+        layout: "center",
+        transition: "none",
         title: exploreTitle,
         caption: exploreCaption,
         narration: exploreCaption,
@@ -310,6 +319,9 @@ export function buildDeterministicPlan(
     const appTitle = discovery.title || discovery.projectContext?.name || "your workspace";
     scenes.push({
       id: "scene-4-outro",
+      kind: "recording",
+      layout: "center",
+      transition: "none",
       title: "Ready to Ship",
       caption: `Built for speed — ${appTitle}.`,
       narration: `Built for speed with ${appTitle}.`,

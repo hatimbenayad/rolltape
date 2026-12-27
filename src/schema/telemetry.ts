@@ -6,9 +6,15 @@ import {
   RollTapeValidationError,
   SCHEMA_VERSION,
 } from "./common.js";
+import {
+  SceneKindSchema,
+  SceneLayoutSchema,
+  SceneTransitionSchema,
+  TitleAnimationSchema,
+} from "./plan.js";
 
 const TimestampMsSchema = z.number().finite().min(0);
-const ZoomHintSchema = z.number().finite().min(1).max(3);
+const ZoomHintSchema = z.number().finite().min(1).max(3.2);
 
 export const SceneTelemetryEventSchema = z.object({
   type: z.literal("scene"),
@@ -33,6 +39,7 @@ export const ClickTelemetryEventSchema = z.object({
   label: z.string().trim().min(1).optional(),
   targetBox: BoundingBoxSchema.optional(),
   zoomHint: ZoomHintSchema.optional(),
+  spotlight: z.boolean().optional(),
 });
 
 export const HoverTelemetryEventSchema = z.object({
@@ -44,6 +51,7 @@ export const HoverTelemetryEventSchema = z.object({
   label: z.string().trim().min(1).optional(),
   targetBox: BoundingBoxSchema.optional(),
   zoomHint: ZoomHintSchema.optional(),
+  spotlight: z.boolean().optional(),
 });
 
 export const KeyTelemetryEventSchema = z.object({
@@ -70,6 +78,7 @@ export const FocusTelemetryEventSchema = z.object({
   selector: z.string().trim().min(1).optional(),
   targetBox: BoundingBoxSchema,
   zoomHint: ZoomHintSchema.optional(),
+  spotlight: z.boolean().optional(),
 });
 
 export const TelemetryEventSchema = z.discriminatedUnion("type", [
@@ -86,7 +95,16 @@ export type TelemetryEvent = z.infer<typeof TelemetryEventSchema>;
 export const TelemetrySceneMarkerSchema = z
   .object({
     id: z.string().trim().min(1),
+    kind: SceneKindSchema.optional(),
+    layout: SceneLayoutSchema.optional(),
+    transition: SceneTransitionSchema.optional(),
     title: z.string().trim().min(1),
+    headline: z.string().trim().min(1).optional(),
+    accentWord: z.string().trim().min(1).optional(),
+    subtitle: z.string().trim().min(1).optional(),
+    ctaLabel: z.string().trim().min(1).optional(),
+    titleAnimation: TitleAnimationSchema.optional(),
+    durationMs: z.number().int().min(400).max(15_000).optional(),
     caption: z.string().trim().min(1).optional(),
     narration: z.string().trim().min(1).optional(),
     startMs: TimestampMsSchema,
