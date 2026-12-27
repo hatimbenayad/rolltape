@@ -1,13 +1,15 @@
 # rolltape
 
-> Open-source Screen Studio for coding agents — turn any live localhost web app into a 60fps product demo video or README GIF with zero API keys required.
+> Open-source Screen Studio & SaaS Launch Video Engine for coding agents — turn any live localhost web app into a 60fps product demo or launch trailer (`16:9`, `1:1`, `9:16` iPhone reel, or README GIF) with zero API keys required.
 
-`rolltape` combines Playwright 2x Retina capture, a pure deterministic Bézier cursor + spring-physics auto-zoom engine, a Remotion macOS studio compositor, zero-asset procedural click/keystroke/whoosh SFX, a zero-config CLI, a stdio MCP server, and a portable Agent Skill (`SKILL.md`).
+`rolltape` combines Playwright 2x Retina capture, a pure deterministic Bézier cursor + spring-physics auto-zoom + 3D perspective camera + focus spotlight + whip-pan transition engine, a Remotion studio/launch compositor, zero-asset procedural SFX + BGM auto-ducking, a zero-config CLI, a stdio MCP server, and a portable Agent Skill (`SKILL.md`).
 
 ## Quick Install & Run
 
 - Verify environment: `npx rolltape doctor --json`
-- One-command demo: `npx rolltape http://localhost:3000`
+- One-command Launch Trailer: `npx rolltape http://localhost:3000 --style launch --bgm auto --brand "MyApp" --out launch.mp4`
+- Vertical 9:16 iPhone Launch Reel: `npx rolltape http://localhost:3000 --style launch --preset 9:16 --theme violet-glow --bgm auto --out reel.mp4`
+- Classic Screen Studio Demo: `npx rolltape http://localhost:3000`
 - README GIF export: `npx rolltape http://localhost:3000 --preset gif --theme aurora --out demo.gif`
 - MCP Server (stdio): `npx -y rolltape mcp`
 - Portable Agent Skill: `npx skills add hatimbenayad/rolltape`
@@ -15,14 +17,14 @@
 
 ## Core Pipeline
 
-1. `src/schema/`: Strict Zod v3 schemas (`RollTapePlanSchema`, `RollTapeTelemetrySchema`, `RenderConfigSchema`).
-2. `src/discover/`: Headless Playwright DOM inspector, destructive-action guard, deterministic salience storyboarder, and opt-in `--ai` LLM refiner with automatic fallback.
+1. `src/schema/`: Strict Zod v3 schemas (`RollTapePlanSchema` with `title`/`recording`/`outro` scenes, split layouts, transitions, and spotlight flags; `RollTapeTelemetrySchema`; `RenderConfigSchema` with Launch Mode, 3D camera, spotlight, brand watermark, and BGM).
+2. `src/discover/`: Headless Playwright DOM inspector, destructive-action guard, deterministic studio & launch storyboarder (auto hook title, varied layouts, macro zoom hints, outro CTA), and opt-in `--ai` LLM refiner with automatic fallback.
 3. `src/record/`: 2x Retina Chromium runner with OS cursor hidden, blank pre-roll trimming, FFmpeg 60fps CFR normalization (`raw.mp4`), and monotonic `telemetry.json`.
-4. `src/motion/`: 100% pure deterministic 60fps cubic Bézier cursor solver, click scale/ripple curves, sub-stepped spring camera auto-zoom with strict viewport-edge clamping, keystroke HUD, and caption timelines.
-5. `src/studio/`: Remotion React compositor (`16:9` 1920x1080, `1:1` 1080x1080, `9:16` 1080x1920, 2-pass palette `gif`), 5 studio themes (`studio-dark`, `aurora`, `sunset`, `slate`, `minimal-light`), macOS chrome, and single-frame `renderStudioStill`.
-6. `src/audio/`: 48kHz stereo PCM/WAV procedural mouse-click, keystroke, and zoom-whoosh synthesizer + pluggable local TTS (`silent`, `kokoro`, `edge-tts`) with `-6dB` SFX ducking.
-7. `src/cli/`: Zero-config CLI (`<url>`, `plan`, `record`, `render`, `doctor`, `mcp`) with `--json` pure stdout and exit codes `0/1/2/3`.
-8. `src/mcp/`: Stdio MCP server exposing `discover_app`, `plan_demo`, `record_flow`, `render_video`, and `inspect_frame` (returns native MCP `image/png` frames for visual self-QA).
+4. `src/motion/`: 100% pure deterministic 60fps cubic Bézier cursor solver, spring camera auto-zoom (up to `3.2x` with edge clamping), 3D perspective tilt rig (`camera3d.ts`), SVG spotlight solver (`spotlight-engine.ts`), directional whip/blur transitions (`transitions.ts`), and multi-kind launch timeline orchestrator (`timeline.ts`).
+5. `src/studio/`: Remotion React compositor (`16:9` 1920x1080, `1:1` 1080x1080, `9:16` 1080x1920, 2-pass palette `gif`), 8 living themes (`studio-dark`, `aurora`, `sunset`, `slate`, `minimal-light`, `apple-clean`, `pastel-aurora`, `violet-glow`), 6 device frames (`macos-dark`, `macos-light`, `minimal`, `none`, `iphone-dark`, `iphone-light`), kinetic typography titles, 3D specular sheen, focus spotlight, corner brand watermark, and single-frame `renderStudioStill`.
+6. `src/audio/`: 48kHz stereo PCM/WAV procedural mouse-click, keystroke, zoom-whoosh, transition whip-whoosh, and title-pop synthesizer + `--bgm auto` ambient synth-pulse chord bed / `--bgm file` FFmpeg looping with smooth fades and `-5dB` SFX / `-10dB` TTS auto-ducking + pluggable local TTS (`silent`, `kokoro`, `edge-tts`).
+7. `src/cli/`: Zero-config CLI (`<url>`, `plan`, `record`, `render`, `doctor`, `mcp`) with `--style launch`, `--pacing`, `--brand`, `--bgm`, `--camera-3d`, `--spotlight`, `--viewport`, `--json` pure stdout, and exit codes `0/1/2/3`.
+8. `src/mcp/`: Stdio MCP server exposing `discover_app`, `plan_demo`, `record_flow`, `render_video`, and `inspect_frame` (returns native MCP `image/png` frames plus `sceneKind`, `sceneLayout`, `camera3d`, and `spotlightActive` metadata).
 
 ## Documentation & Specs
 
