@@ -2,8 +2,16 @@ import * as clack from "@clack/prompts";
 import { Command, CommanderError } from "commander";
 import { ROLLTAPE_VERSION } from "../index.js";
 import { startMcpServer } from "../mcp/index.js";
-import { parseRenderConfig } from "../schema/index.js";
-import type { RenderConfig } from "../schema/index.js";
+import {
+  DEFAULT_BGM_CONFIG,
+  DEFAULT_BRAND_CONFIG,
+  DEFAULT_CAMERA_3D_CONFIG,
+  DEFAULT_SPOTLIGHT_CONFIG,
+  RenderPacingSchema,
+  RenderStyleSchema,
+  parseRenderConfig,
+} from "../schema/index.js";
+import type { RenderConfig, RenderPacing, RenderStyle } from "../schema/index.js";
 import { runDoctor } from "./doctor.js";
 import { CliArgError, EXIT_CODES, classifyErrorExitCode } from "./exit-codes.js";
 import {
@@ -13,8 +21,10 @@ import {
   runRenderCommand,
 } from "./orchestrator.js";
 
-interface SharedRenderFlags {
+export interface SharedRenderFlags {
   preset?: string;
+  style?: string;
+  pacing?: string;
   theme?: string;
   windowFrame?: string;
   audio?: string;
@@ -22,19 +32,131 @@ interface SharedRenderFlags {
   captions?: boolean;
   keystrokes?: boolean;
   windowUrl?: string;
+  camera3d?: boolean;
+  spotlight?: boolean;
+  brand?: string;
+  brandBadge?: string;
+  brandPosition?: string;
+  bgm?: string;
+  bgmVolume?: string;
+  viewport?: string;
   json?: boolean;
 }
 
-function buildRenderConfigInput(flags: SharedRenderFlags): Partial<RenderConfig> {
-  const raw: Record<string, unknown> = {};
+export function parseViewportFlag(raw: string): { width: number; height: number } {
+  const match = /^(\d+)x(\d+)$/i.exec(raw.trim());
+  if (!match) {
+    throw new CliArgError(`Invalid --viewport "${raw}". Expected WxH (e.g. 1440x900 or 390x844).`);
+  }
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 320 ||
+    width > 3840 ||
+    height < 320 ||
+    height > 2160
+  ) {
+    throw new CliArgError(
+      `Invalid --viewport "${raw}". Width must be 320..3840 and height must be 320..2160.`,
+    );
+  }
+  return { width, height };
+}
+
+export function parseBgmFlag(raw: string): { mode: "off" | "auto" | "file"; path?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new CliArgError('Invalid --bgm value. Use "off", "auto", or a path to an audio file.');
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === "off") return { mode: "off" };
+  if (lower === "auto") return { mode: "auto" };
+  return { mode: "file", path: trimmed };
+}
+
+export function buildRenderConfigFromFlags(flags: SharedRenderFlags): RenderConfig {
+  let style: RenderStyle = "studio";
+  if (flags.style !== undefined) {
+    const parsedStyle = RenderStyleSchema.safeParse(flags.style);
+    if (!parsedStyle.success) {
+      throw new CliArgError(`Invalid --style "${flags.style}". Expected "studio" or "launch".`);
+    }
+    style = parsedStyle.data;
+  }
+  const isLaunch = style === "launch";
+
+  const raw: Record<string, unknown> = { style };
   if (flags.preset !== undefined) raw.preset = flags.preset;
-  if (flags.theme !== undefined) raw.theme = flags.theme;
-  if (flags.windowFrame !== undefined) raw.windowFrame = flags.windowFrame;
+
+  if (flags.pacing !== undefined) {
+    raw.pacing = flags.pacing;
+  } else if (isLaunch) {
+    raw.pacing = "launch";
+  }
+
+  if (flags.theme !== undefined) {
+    raw.theme = flags.theme;
+  } else if (isLaunch) {
+    raw.theme = "apple-clean";
+  }
+
+  if (flags.windowFrame !== undefined) {
+    raw.windowFrame = flags.windowFrame;
+  } else if (isLaunch) {
+    raw.windowFrame = flags.preset === "9:16" ? "iphone-dark" : "macos-light";
+  }
+
   if (flags.audio !== undefined) raw.audio = flags.audio;
   if (flags.ttsProvider !== undefined) raw.ttsProvider = flags.ttsProvider;
   if (flags.captions !== undefined) raw.captions = flags.captions;
   if (flags.keystrokes !== undefined) raw.keystrokes = flags.keystrokes;
   if (flags.windowUrl !== undefined) raw.windowUrl = flags.windowUrl;
+
+  if (flags.camera3d !== undefined || isLaunch) {
+    raw.camera3d = {
+      ...DEFAULT_CAMERA_3D_CONFIG,
+      enabled: flags.camera3d ?? isLaunch,
+    };
+  }
+
+  if (flags.spotlight !== undefined || isLaunch) {
+    raw.spotlight = {
+      ...DEFAULT_SPOTLIGHT_CONFIG,
+      enabled: flags.spotlight ?? isLaunch,
+    };
+  }
+
+  if (
+    flags.brand !== undefined ||
+    flags.brandBadge !== undefined ||
+    flags.brandPosition !== undefined
+  ) {
+    raw.brand = {
+      ...DEFAULT_BRAND_CONFIG,
+      ...(flags.brand !== undefined ? { name: flags.brand } : {}),
+      ...(flags.brandBadge !== undefined ? { badge: flags.brandBadge } : {}),
+      ...(flags.brandPosition !== undefined ? { position: flags.brandPosition } : {}),
+    };
+  }
+
+  if (flags.bgm !== undefined || flags.bgmVolume !== undefined) {
+    const parsedBgm = flags.bgm !== undefined ? parseBgmFlag(flags.bgm) : { mode: "off" as const };
+    let volume = DEFAULT_BGM_CONFIG.volume;
+    if (flags.bgmVolume !== undefined) {
+      volume = Number(flags.bgmVolume);
+      if (!Number.isFinite(volume)) {
+        throw new CliArgError(`Invalid --bgm-volume "${flags.bgmVolume}". Expected a number 0..1.`);
+      }
+    }
+    raw.bgm = {
+      ...DEFAULT_BGM_CONFIG,
+      ...parsedBgm,
+      volume,
+    };
+  }
+
   // Validate fail-fast before launching browsers
   return parseRenderConfig(raw);
 }
@@ -86,18 +208,31 @@ export function createProgram(hooks?: {
     .argument("[url]", "Target localhost web app URL (e.g. http://localhost:3000)")
     .option("--plan <path>", "Use an existing rolltape.plan.json instead of auto-planning")
     .option("--preset <preset>", "Output preset: 16:9 | 1:1 | 9:16 | gif", "16:9")
+    .option("--style <style>", "Production style: studio | launch")
+    .option("--pacing <pacing>", "Motion & storyboard pacing: demo | launch")
     .option(
       "--theme <theme>",
-      "Studio backdrop theme: studio-dark | aurora | sunset | slate | minimal-light",
-      "studio-dark",
+      "Studio backdrop theme: studio-dark | aurora | sunset | slate | minimal-light | apple-clean | pastel-aurora | violet-glow",
     )
     .option(
       "--window-frame <style>",
-      "Window chrome style: macos-dark | macos-light | minimal | none",
-      "macos-dark",
+      "Window chrome style: macos-dark | macos-light | minimal | none | iphone-dark | iphone-light",
     )
     .option("--audio <mode>", "Audio mode: sfx | off | tts", "sfx")
     .option("--tts-provider <provider>", "Optional TTS provider: silent | kokoro | edge-tts", "silent")
+    .option("--bgm <modeOrPath>", "Background music: off | auto | <path-to-audio>")
+    .option("--bgm-volume <number>", "BGM volume gain (0..1)")
+    .option("--brand <name>", "Optional corner brand watermark name")
+    .option("--brand-badge <label>", "Optional pill badge next to brand watermark")
+    .option(
+      "--brand-position <pos>",
+      "Brand watermark corner: top-left | top-right | bottom-left | bottom-right",
+    )
+    .option("--camera-3d", "Enable 3D perspective camera rig & specular glass sheen")
+    .option("--no-camera-3d", "Disable 3D perspective camera rig")
+    .option("--spotlight", "Enable focus spotlight vignette & accent rim")
+    .option("--no-spotlight", "Disable focus spotlight vignette")
+    .option("--viewport <WxH>", "Custom recording viewport size (e.g. 1440x900 or 390x844)")
     .option("--captions", "Enable animated lower-third captions", true)
     .option("--no-captions", "Disable lower-third captions")
     .option("--keystrokes", "Enable keystroke HUD pill", true)
@@ -123,11 +258,16 @@ export function createProgram(hooks?: {
           );
         }
 
-        const config = buildRenderConfigInput(opts);
+        const config = buildRenderConfigFromFlags(opts);
+        const viewport = opts.viewport !== undefined ? parseViewportFlag(opts.viewport) : undefined;
         const spinner = jsonMode ? undefined : clack.spinner();
         if (!jsonMode) {
           clack.intro(`rolltape v${ROLLTAPE_VERSION}`);
-          spinner?.start("Initializing Screen Studio pipeline...");
+          spinner?.start(
+            config.style === "launch"
+              ? "Initializing Launch Video Engine..."
+              : "Initializing Screen Studio pipeline...",
+          );
         }
 
         const result = await runFullPipeline({
@@ -137,6 +277,7 @@ export function createProgram(hooks?: {
           workDir: opts.workDir,
           useAi: opts.ai,
           goal: opts.goal,
+          viewport,
           config,
           onStage: (_stage, detail) => {
             spinner?.message(detail);
@@ -167,18 +308,42 @@ export function createProgram(hooks?: {
     .argument("<url>", "Target web app URL")
     .option("--out <path>", "Output plan file path", "rolltape.plan.json")
     .option("--project-dir <dir>", "Optional project directory for README/package.json context")
+    .option("--style <style>", "Storyboard style: studio | launch")
+    .option("--pacing <pacing>", "Storyboard pacing: demo | launch")
+    .option("--viewport <WxH>", "Custom viewport size (e.g. 1440x900 or 390x844)")
     .option("--ai", "Opt-in LLM storyboard refinement", false)
     .option("--goal <text>", "Optional narrative goal")
     .option("--json", "Emit JSON to stdout", false)
     .action(async (url: string, opts: {
       out?: string;
       projectDir?: string;
+      style?: string;
+      pacing?: string;
+      viewport?: string;
       ai?: boolean;
       goal?: string;
       json?: boolean;
     }, cmd: Command) => {
       const jsonMode = Boolean(opts.json || cmd.optsWithGlobals().json);
       try {
+        let style: RenderStyle | undefined;
+        if (opts.style !== undefined) {
+          const parsedStyle = RenderStyleSchema.safeParse(opts.style);
+          if (!parsedStyle.success) {
+            throw new CliArgError(`Invalid --style "${opts.style}". Expected "studio" or "launch".`);
+          }
+          style = parsedStyle.data;
+        }
+        let pacing: RenderPacing | undefined = style === "launch" ? "launch" : undefined;
+        if (opts.pacing !== undefined) {
+          const parsedPacing = RenderPacingSchema.safeParse(opts.pacing);
+          if (!parsedPacing.success) {
+            throw new CliArgError(`Invalid --pacing "${opts.pacing}". Expected "demo" or "launch".`);
+          }
+          pacing = parsedPacing.data;
+        }
+        const viewport = opts.viewport !== undefined ? parseViewportFlag(opts.viewport) : undefined;
+
         const spinner = jsonMode ? undefined : clack.spinner();
         spinner?.start(`Discovering ${url}...`);
         const result = await runPlanCommand({
@@ -187,6 +352,9 @@ export function createProgram(hooks?: {
           projectDir: opts.projectDir ?? process.cwd(),
           useAi: opts.ai,
           goal: opts.goal,
+          style,
+          pacing,
+          viewport,
         });
         if (jsonMode) {
           writeJson({ ok: true, ...result });
@@ -246,10 +414,21 @@ export function createProgram(hooks?: {
     .description("Composite a recorded session into a Screen Studio MP4 or README GIF")
     .requiredOption("--session <dir>", "Recorded session directory containing raw.mp4 & telemetry.json")
     .option("--preset <preset>", "Output preset: 16:9 | 1:1 | 9:16 | gif", "16:9")
-    .option("--theme <theme>", "Studio backdrop theme", "studio-dark")
-    .option("--window-frame <style>", "Window chrome style", "macos-dark")
+    .option("--style <style>", "Production style: studio | launch")
+    .option("--pacing <pacing>", "Motion pacing: demo | launch")
+    .option("--theme <theme>", "Studio backdrop theme")
+    .option("--window-frame <style>", "Window chrome style")
     .option("--audio <mode>", "Audio mode: sfx | off | tts", "sfx")
     .option("--tts-provider <provider>", "Optional TTS provider: silent | kokoro | edge-tts", "silent")
+    .option("--bgm <modeOrPath>", "Background music: off | auto | <path-to-audio>")
+    .option("--bgm-volume <number>", "BGM volume gain (0..1)")
+    .option("--brand <name>", "Optional corner brand watermark name")
+    .option("--brand-badge <label>", "Optional pill badge next to brand watermark")
+    .option("--brand-position <pos>", "Brand watermark corner")
+    .option("--camera-3d", "Enable 3D perspective camera rig & specular glass sheen")
+    .option("--no-camera-3d", "Disable 3D perspective camera rig")
+    .option("--spotlight", "Enable focus spotlight vignette & accent rim")
+    .option("--no-spotlight", "Disable focus spotlight vignette")
     .option("--captions", "Enable animated captions", true)
     .option("--no-captions", "Disable captions")
     .option("--keystrokes", "Enable keystroke HUD pill", true)
@@ -260,7 +439,7 @@ export function createProgram(hooks?: {
     .action(async (opts: SharedRenderFlags & { session: string; out?: string }, cmd: Command) => {
       const jsonMode = Boolean(opts.json || cmd.optsWithGlobals().json);
       try {
-        const config = buildRenderConfigInput(opts);
+        const config = buildRenderConfigFromFlags(opts);
         const spinner = jsonMode ? undefined : clack.spinner();
         spinner?.start(`Rendering ${config.preset} (${config.theme})...`);
         const result = await runRenderCommand({
