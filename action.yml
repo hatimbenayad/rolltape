@@ -1,0 +1,77 @@
+name: "RollTape Demo Video"
+description: "Turn any live localhost web app into a 60fps Screen Studio or SaaS Launch Trailer video (MP4 or README GIF) in GitHub Actions."
+branding:
+  icon: "video"
+  color: "purple"
+
+inputs:
+  url:
+    description: "Target localhost or preview web app URL (e.g. http://localhost:3000)"
+    required: true
+  style:
+    description: "Production style: studio | launch"
+    required: false
+    default: "launch"
+  preset:
+    description: "Output preset: 16:9 | 1:1 | 9:16 | gif"
+    required: false
+    default: "16:9"
+  theme:
+    description: "Studio backdrop theme: studio-dark | aurora | sunset | slate | minimal-light | apple-clean | pastel-aurora | violet-glow"
+    required: false
+    default: "apple-clean"
+  window-frame:
+    description: "Window/device chrome: macos-dark | macos-light | minimal | none | iphone-dark | iphone-light"
+    required: false
+    default: "macos-light"
+  bgm:
+    description: "Background music: off | auto | <path-to-audio>"
+    required: false
+    default: "auto"
+  brand:
+    description: "Optional corner brand watermark name"
+    required: false
+    default: ""
+  out:
+    description: "Output video or GIF file path"
+    required: false
+    default: "rolltape-demo.mp4"
+
+outputs:
+  video-path:
+    description: "Path to the rendered MP4 or GIF artifact"
+    value: ${{ inputs.out }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Install Playwright Chromium & FFmpeg
+      shell: bash
+      run: |
+        npx --yes playwright install chromium --with-deps
+        if ! command -v ffmpeg >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+        fi
+
+    - name: Render rolltape demo
+      shell: bash
+      run: |
+        ARGS=(
+          "${{ inputs.url }}"
+          --style "${{ inputs.style }}"
+          --preset "${{ inputs.preset }}"
+          --theme "${{ inputs.theme }}"
+          --window-frame "${{ inputs.window-frame }}"
+          --bgm "${{ inputs.bgm }}"
+          --out "${{ inputs.out }}"
+          --json
+        )
+        if [ -n "${{ inputs.brand }}" ]; then
+          ARGS+=(--brand "${{ inputs.brand }}")
+        fi
+        npx --yes rolltape "${ARGS[@]}"
