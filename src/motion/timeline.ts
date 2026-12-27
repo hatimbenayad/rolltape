@@ -211,7 +211,8 @@ function buildSceneSegments(
         i === lastRecordingIndex
           ? Math.max(scene.endMs, captureDurationMs)
           : Math.max(scene.startMs, scene.endMs);
-      const durMs = Math.max(100, videoEndMs - videoStartMs);
+      const rawDurMs = Math.max(100, videoEndMs - videoStartMs);
+      const durMs = Math.max(rawDurMs, scene.durationMs ?? 0);
       const outStartMs = outCursorMs;
       const outEndMs = outStartMs + durMs;
       const outStartFrame = Math.round((outStartMs / 1000) * fps);
@@ -366,7 +367,9 @@ function mapVideoMsToOutputMs(
   for (const seg of segments) {
     if (seg.videoStartMs !== null && seg.videoEndMs !== null) {
       if (videoMs >= seg.videoStartMs && videoMs <= seg.videoEndMs) {
-        return seg.outStartMs + (videoMs - seg.videoStartMs);
+        const videoSpan = Math.max(1, seg.videoEndMs - seg.videoStartMs);
+        const outSpan = Math.max(1, seg.outEndMs - seg.outStartMs);
+        return seg.outStartMs + ((videoMs - seg.videoStartMs) / videoSpan) * outSpan;
       }
     }
   }
@@ -461,8 +464,12 @@ export function computeMotionTimeline(
     };
 
     const isRecording = seg.kind === "recording" && seg.videoStartMs !== null;
+    const segVideoSpan =
+      seg.videoStartMs !== null && seg.videoEndMs !== null
+        ? Math.max(0, seg.videoEndMs - seg.videoStartMs)
+        : 0;
     const videoTimeMs = isRecording
-      ? Math.round((seg.videoStartMs! + (tMs - seg.outStartMs)) * 100) / 100
+      ? Math.round((seg.videoStartMs! + progress * segVideoSpan) * 100) / 100
       : null;
 
     const srcFrameIdx =
