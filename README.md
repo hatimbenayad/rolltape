@@ -2,7 +2,7 @@
 
 **Open-source Screen Studio & Launch Video Engine for coding agents — turn any live `localhost` web app into a 60fps product demo or SaaS launch trailer in one command.**
 
-[![CI](https://github.com/hatimbenayad/rolltape/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/hatimbenayad/rolltape/actions/workflows/ci.yml)
+[![CI](https://github.com/hatimbenayad/rolltape/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hatimbenayad/rolltape/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6366f1.svg)](LICENSE)
 [![Node >= 22](https://img.shields.io/badge/node-%3E%3D22-38bdf8.svg)](https://nodejs.org)
 [![MCP Ready](https://img.shields.io/badge/MCP-stdio%20ready-10b981.svg)](docs/agent-integrations.md)
