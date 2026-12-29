@@ -144,8 +144,9 @@ flowchart LR
 ## Roadmap
 
 - **v0.1.0:** Core Screen Studio pipeline (`discover`, `plan`, `record`, `motion`, `studio`, `audio`), CLI, stdio MCP server (`inspect_frame`), portable `SKILL.md`.
-- **v0.2.0 (Current):** Launch Video Engine (`--style launch`), kinetic typography hook/outro cards, 3D perspective camera + specular sheen, SVG focus spotlight, split/headline-top layouts, directional whip-blur transitions, 3 bright themes, iPhone 16 Pro `9:16` frames, transition SFX, and BGM auto-ducking.
-- **v0.3.0:** Interactive web storyboard previewer (`rolltape studio`) and GitHub Action (`rolltape-action`) for automated PR demo video comments.
+- **v0.2.0:** Launch Video Engine (`--style launch`), kinetic typography hook/outro cards, 3D perspective camera + specular sheen, SVG focus spotlight, split/headline-top layouts, directional whip-blur transitions, 3 bright themes, iPhone 16 Pro `9:16` frames, transition SFX, and BGM auto-ducking.
+- **v0.3.0 (Current):** Curated `--profile` presets, `rolltape inspect` visual QA subcommand, native `kokoro-js` local voiceover with voice-driven pacing, motion-graphics scenes & auto-extracted Launch Mode overlays, cookie-banner guard, and reusable GitHub Action (`action.yml`).
+- **v0.4.0 (Planned):** Interactive web storyboard previewer (`rolltape studio`).
 
 ---
 
