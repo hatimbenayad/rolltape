@@ -141,6 +141,39 @@ flowchart LR
 
 ---
 
+## GitHub Action (Auto-Render PR Demos)
+
+Drop `uses: hatimbenayad/rolltape@v0` into any web repo to boot your preview server on Pull Requests, render a fresh 60fps MP4 or README GIF, upload it as an artifact, and post a summary comment:
+
+```yaml
+name: PR Demo Video
+on: [pull_request]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+      - uses: hatimbenayad/rolltape@v0
+        with:
+          url: http://localhost:4173
+          start-command: npm run preview -- --port 4173
+          style: launch
+          preset: 16:9
+          brand: MyApp
+          out: artifacts/pr-demo.mp4
+```
+
+---
+
 ## Roadmap
 
 - **v0.1.0:** Core Screen Studio pipeline (`discover`, `plan`, `record`, `motion`, `studio`, `audio`), CLI, stdio MCP server (`inspect_frame`), portable `SKILL.md`.
