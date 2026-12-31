@@ -1,5 +1,5 @@
 name: "RollTape Demo Video"
-description: "Turn any live localhost web app into a 60fps Screen Studio or SaaS Launch Trailer video (MP4 or README GIF) in GitHub Actions."
+description: "Turn any live localhost web app into a 60fps Screen Studio or SaaS Launch Trailer video (MP4 or README GIF) in GitHub Actions, upload the artifact, and post a Pull Request summary."
 branding:
   icon: "video"
   color: "purple"
@@ -8,6 +8,18 @@ inputs:
   url:
     description: "Target localhost or preview web app URL (e.g. http://localhost:3000)"
     required: true
+  start-command:
+    description: "Optional shell command to boot a local dev/preview server before recording (e.g. 'npm run preview -- --port 3000')"
+    required: false
+    default: ""
+  wait-timeout:
+    description: "Seconds to wait for url to respond when start-command is set"
+    required: false
+    default: "45"
+  plan:
+    description: "Optional path to a versioned rolltape.plan.json file"
+    required: false
+    default: ""
   style:
     description: "Production style: studio | launch"
     required: false
@@ -36,11 +48,30 @@ inputs:
     description: "Output video or GIF file path"
     required: false
     default: "rolltape-demo.mp4"
+  upload-artifact:
+    description: "Upload the rendered MP4/GIF as a workflow artifact ('true' or 'false')"
+    required: false
+    default: "true"
+  artifact-name:
+    description: "Workflow artifact name when upload-artifact is true"
+    required: false
+    default: "rolltape-demo"
+  comment-on-pr:
+    description: "Post or update a summary comment on Pull Requests ('true' or 'false')"
+    required: false
+    default: "true"
+  github-token:
+    description: "GitHub token used to post Pull Request comments (requires pull-requests: write)"
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   video-path:
     description: "Path to the rendered MP4 or GIF artifact"
     value: ${{ inputs.out }}
+  artifact-name:
+    description: "Uploaded workflow artifact name"
+    value: ${{ inputs.artifact-name }}
 
 runs:
   using: "composite"
@@ -60,18 +91,143 @@ runs:
 
     - name: Render rolltape demo
       shell: bash
+      env:
+        RT_URL: ${{ inputs.url }}
+        RT_START_CMD: ${{ inputs.start-command }}
+        RT_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        RT_PLAN: ${{ inputs.plan }}
+        RT_STYLE: ${{ inputs.style }}
+        RT_PRESET: ${{ inputs.preset }}
+        RT_THEME: ${{ inputs.theme }}
+        RT_WINDOW_FRAME: ${{ inputs.window-frame }}
+        RT_BGM: ${{ inputs.bgm }}
+        RT_BRAND: ${{ inputs.brand }}
+        RT_OUT: ${{ inputs.out }}
+        RT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
       run: |
+        set -euo pipefail
+        mkdir -p "$(dirname "$RT_OUT")"
+
+        SERVER_PID=""
+        cleanup() {
+          if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+            kill "$SERVER_PID" 2>/dev/null || true
+          fi
+        }
+        trap cleanup EXIT
+
+        if [ -n "$RT_START_CMD" ]; then
+          echo "Starting preview server: $RT_START_CMD"
+          bash -c "$RT_START_CMD" > /tmp/rolltape-server.log 2>&1 &
+          SERVER_PID=$!
+          deadline=$(( $(date +%s) + RT_WAIT_TIMEOUT ))
+          ready=0
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            if curl -fsS -o /dev/null --max-time 2 "$RT_URL" 2>/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "::error::Preview server exited prematurely. Log:"
+              cat /tmp/rolltape-server.log || true
+              exit 3
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::Timed out after ${RT_WAIT_TIMEOUT}s waiting for $RT_URL"
+            cat /tmp/rolltape-server.log || true
+            exit 3
+          fi
+        fi
+
         ARGS=(
-          "${{ inputs.url }}"
-          --style "${{ inputs.style }}"
-          --preset "${{ inputs.preset }}"
-          --theme "${{ inputs.theme }}"
-          --window-frame "${{ inputs.window-frame }}"
-          --bgm "${{ inputs.bgm }}"
-          --out "${{ inputs.out }}"
+          "$RT_URL"
+          --style "$RT_STYLE"
+          --preset "$RT_PRESET"
+          --theme "$RT_THEME"
+          --window-frame "$RT_WINDOW_FRAME"
+          --bgm "$RT_BGM"
+          --out "$RT_OUT"
           --json
         )
-        if [ -n "${{ inputs.brand }}" ]; then
-          ARGS+=(--brand "${{ inputs.brand }}")
+        if [ -n "$RT_PLAN" ]; then
+          ARGS+=(--plan "$RT_PLAN")
         fi
+        if [ -n "$RT_BRAND" ]; then
+          ARGS+=(--brand "$RT_BRAND")
+        fi
+
         npx --yes rolltape "${ARGS[@]}"
+
+        SIZE_BYTES=$(wc -c < "$RT_OUT" | tr -d ' ')
+        SIZE_MB=$(node -e "console.log((Number(process.argv[1]) / (1024 * 1024)).toFixed(2))" "$SIZE_BYTES")
+        cat <<EOF > /tmp/rolltape-summary.md
+        <!-- rolltape-ci-demo -->
+        ### 🎬 RollTape Demo Rendered
+
+        | Field | Value |
+        | :--- | :--- |
+        | **Target** | \`${RT_URL}\` |
+        | **Style / Preset** | \`${RT_STYLE}\` · \`${RT_PRESET}\` (\`${RT_THEME}\`, \`${RT_WINDOW_FRAME}\`) |
+        | **Output File** | \`${RT_OUT}\` (${SIZE_MB} MB) |
+        | **Workflow Artifact** | \`${RT_ARTIFACT_NAME}\` |
+
+        > Download the rendered demo video from this workflow run's **\`${RT_ARTIFACT_NAME}\`** artifact.
+        EOF
+
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          cat /tmp/rolltape-summary.md >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Upload rendered demo artifact
+      if: inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.out }}
+        if-no-files-found: error
+
+    - name: Post or update Pull Request comment
+      if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.github-token != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO_FULL: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        if [ ! -s /tmp/rolltape-summary.md ]; then
+          exit 0
+        fi
+        node -e '
+          const fs = require("node:fs");
+          const body = fs.readFileSync("/tmp/rolltape-summary.md", "utf8");
+          const token = process.env.GH_TOKEN;
+          const repo = process.env.REPO_FULL;
+          const pr = process.env.PR_NUMBER;
+          const marker = "<!-- rolltape-ci-demo -->";
+          const headers = {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "rolltape-action",
+            "Content-Type": "application/json"
+          };
+          (async () => {
+            const listRes = await fetch(`https://api.github.com/repos/${repo}/issues/${pr}/comments?per_page=100`, { headers });
+            if (!listRes.ok) {
+              console.warn(`Skipping PR comment (HTTP ${listRes.status} — ensure pull-requests: write permission)`);
+              return;
+            }
+            const comments = await listRes.json();
+            const existing = Array.isArray(comments) ? comments.find(c => typeof c.body === "string" && c.body.includes(marker)) : null;
+            const url = existing
+              ? `https://api.github.com/repos/${repo}/issues/comments/${existing.id}`
+              : `https://api.github.com/repos/${repo}/issues/${pr}/comments`;
+            const method = existing ? "PATCH" : "POST";
+            const res = await fetch(url, { method, headers, body: JSON.stringify({ body }) });
+            if (!res.ok) {
+              console.warn(`Failed to upsert PR comment (HTTP ${res.status})`);
+            }
+          })().catch(err => console.warn("PR comment error:", err.message));
+        '
